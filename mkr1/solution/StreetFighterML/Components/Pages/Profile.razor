@@ -1,0 +1,436 @@
+﻿@page "/"
+@using System.Text.Json
+@using StreetFighterML.Models
+@using StreetFighterML.Components.Services
+@using Microsoft.AspNetCore.Components.Forms
+@inject IJSRuntime JS
+
+<div class="sf-page">
+
+    @if (!string.IsNullOrEmpty(characterFile))
+    {
+        <img class="sf-character" src="images/bgSprites/@characterFile" alt="" />
+    }
+
+    <div class="sf-wrap">
+
+        <h1 class="sf-title">@(currentUser == null ? "Sign In" : "Profile")</h1>
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger p-3 mb-3">
+                <strong>An error occurred:</strong>
+                <p class="mb-0 mt-2">@errorMessage</p>
+            </div>
+        }
+
+        @if (!initialized)
+        {
+            <p class="sf-muted">Loading...</p>
+        }
+        else if (currentUser == null)
+        {
+            @* ---------- Sign in form ---------- *@
+            <div class="sf-section">
+                <div class="sf-section-head">
+                    <span class="sf-section-title">Load your profile</span>
+                </div>
+
+                <div class="sf-section-body">
+                    <form @onsubmit="SignInAsync" @onsubmit:preventDefault>
+                        
+                        <label class="sf-drop @(selectedFile != null ? "has-file" : "")" for="sf-file">
+                            <InputFile id="sf-file" class="sf-file-input" accept=".xlsx" OnChange="OnFileChanged" disabled="@isBusy" />
+                            @if (selectedFile == null)
+                            {
+                                <span class="sf-drop-title">Upload Excel file</span>
+                            }
+                            else
+                            {
+                                <span class="sf-drop-title">@selectedFile.Name</span>
+                                <span class="sf-drop-sub">@FormatSize(selectedFile.Size)</span>
+                            }
+                        </label>
+
+                        <button type="submit" class="sf-btn sf-btn-gold" disabled="@(selectedFile == null || isBusy)">
+                            @(isBusy ? "Signing in..." : "Sign In")
+                        </button>
+                    </form>
+                </div>
+            </div>
+        }
+        else
+        {
+            @* ---------- Profile header ---------- *@
+            <div class="sf-header">
+                <div class="sf-profile">
+                    <div class="sf-avatar" style="background-image: url('images/bgSprites/@characterFile');"></div>
+                    <div class="sf-profile-info">
+                        <div class="sf-rank-title">@currentUser.Title</div>
+                        <div class="sf-fighter-name"><span class="sf-pc">PC</span>@currentUser.FighterName</div>
+                        <div class="sf-code">User Code: @currentUser.UserCode</div>
+                        <div class="sf-bar">
+                            <span>Skill Index</span>
+                            <b>@currentUser.SkillIndex</b>
+                        </div>
+                        @if (!string.IsNullOrEmpty(currentUser.Comment))
+                        {
+                            <div class="sf-comment">@currentUser.Comment</div>
+                        }
+                    </div>
+                </div>
+                <div class="sf-red-card">
+                    <div class="sf-card-title">Main</div>
+                    <div class="sf-card-sub">@currentUser.MainCharacter</div>
+                    <div class="sf-card-meta">
+                        @if (!string.IsNullOrEmpty(currentUser.Rank))
+                        {
+                            <div>@currentUser.Rank</div>
+                        }
+                        @if (!string.IsNullOrEmpty(currentUser.LeaguePoints))
+                        {
+                            <div>@currentUser.LeaguePoints LP</div>
+                        }
+                    </div>
+                </div>
+                <div class="sf-gold-card">
+                    <div class="sf-card-title">Account</div>
+                    <button class="sf-btn sf-btn-white" @onclick="SignOutAsync">Sign Out &rsaquo;</button>
+                </div>
+
+             
+            </div>
+
+            <div class="sf-tabs">
+                <button class="@(activeTab == "stats" ? "active" : "")" @onclick='() => activeTab = "stats"'>Stats</button>
+                <button class="@(activeTab == "battles" ? "active" : "")" @onclick='() => activeTab = "battles"'>History</button>
+                <button class="@(activeTab == "clubs" ? "active" : "")" @onclick='() => activeTab = "clubs"'>Clubs</button>
+            </div>
+
+            <div class="sf-section">
+                <div class="sf-section-head">
+                    <span class="sf-section-title">@SectionTitle</span>
+                </div>
+
+                <div class="sf-section-body">
+
+                    @if (activeTab == "stats")
+                    {
+                        @if (characterStats.Any())
+                        {
+                            <div class="table-responsive">
+                                <table class="table sf-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Character</th>
+                                            <th>Wins / Battles</th>
+                                            <th>Win Rate</th>
+                                            <th>League Points (LP)</th>
+                                            <th>Master Rate (MR)</th>
+                                            <th>Kudos</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var stat in characterStats)
+                                        {
+                                            <tr>
+                                                <td class="sf-name">@stat.Character</td>
+                                                <td>@Dash(stat.WinsBattles)</td>
+                                                <td>@Dash(stat.WinRate)</td>
+                                                <td>@Dash(stat.LeaguePoints)</td>
+                                                <td>@Dash(stat.MasterRate)</td>
+                                                <td>@Dash(stat.Kudos)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                        else
+                        {
+                            <p class="sf-muted">No character stats found in the file.</p>
+                        }
+                    }
+
+                    @if (activeTab == "battles")
+                    {
+                        @if (battleLogs.Any())
+                        {
+                            <div class="table-responsive">
+                                <table class="table sf-table">
+                                    <thead>
+                                        <tr>
+                                            <th>#</th>
+                                            <th>Date</th>
+                                            <th>My Character</th>
+                                            <th>Result</th>
+                                            <th>Opponent</th>
+                                            <th>Opp. Character</th>
+                                            <th>Opp. Rank / LP</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var log in battleLogs)
+                                        {
+                                            <tr>
+                                                <td>@log.MatchNumber</td>
+                                                <td>@log.Date</td>
+                                                <td class="sf-name">@log.MyCharacter</td>
+                                                <td>
+                                                    <span class="sf-result @(IsWin(log.Result) ? "sf-win" : "sf-lose")">@log.Result</span>
+                                                </td>
+                                                <td>@log.OpponentName</td>
+                                                <td>@log.OpponentCharacter</td>
+                                                <td>@log.OpponentRank</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                        else
+                        {
+                            <p class="sf-muted">No battle history found.</p>
+                        }
+                    }
+
+                    @if (activeTab == "clubs")
+                    {
+                        @if (clubs.Any())
+                        {
+                            <div class="table-responsive">
+                                <table class="table sf-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Club</th>
+                                            <th>Tags</th>
+                                            <th>Members</th>
+                                            <th>CP (30 days)</th>
+                                            <th>Online</th>
+                                            <th></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var club in clubs)
+                                        {
+                                            <tr>
+                                                <td class="sf-name">@club.Name</td>
+                                                <td>@club.Tags</td>
+                                                <td>@Dash(club.Members)</td>
+                                                <td>@Dash(club.Points)</td>
+                                                <td>@Dash(club.Online)</td>
+                                                <td>
+                                                    @if (!string.IsNullOrEmpty(club.Url))
+                                                    {
+                                                        <a class="sf-link" href="@club.Url" target="_blank" rel="noopener noreferrer">Open</a>
+                                                    }
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                        else
+                        {
+                            <p class="sf-muted">No clubs found.</p>
+                        }
+                    }
+
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+
+
+@code {
+    private const string StorageKey = "sf6.profile";
+    private const long MaxFileSize = 10 * 1024 * 1024;
+
+    private ProfileInfo? currentUser;
+    private List<CharacterStatRow> characterStats = new();
+    private List<BattleRow> battleLogs = new();
+    private List<ClubRow> clubs = new();
+
+    private IBrowserFile? selectedFile;
+    private bool initialized;
+    private bool isBusy;
+    private string errorMessage = "";
+    private string activeTab = "stats";
+    private string characterFile = "";
+
+    private string SectionTitle => activeTab switch
+    {
+        "battles" => "Battle Log",
+        "clubs" => "Clubs",
+        _ => "Character Stats"
+    };
+
+    // JS interop (localStorage) is only available after the first render.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("localStorage.getItem", StorageKey);
+            if (!string.IsNullOrEmpty(json))
+            {
+                var snapshot = JsonSerializer.Deserialize<ProfileSnapshot>(json);
+                if (snapshot?.Profile != null && !string.IsNullOrEmpty(snapshot.Profile.FighterName))
+                    Apply(snapshot);
+                else
+                    await JS.InvokeVoidAsync("localStorage.removeItem", StorageKey);
+            }
+        }
+        catch (Exception)
+        {
+            // Corrupted or unavailable storage: show the sign in form.
+            try { await JS.InvokeVoidAsync("localStorage.removeItem", StorageKey); } catch { }
+        }
+
+        initialized = true;
+        StateHasChanged();
+    }
+
+    private void OnFileChanged(InputFileChangeEventArgs e)
+    {
+        errorMessage = "";
+        selectedFile = e.File;
+    }
+
+    private async Task SignInAsync()
+    {
+        errorMessage = "";
+
+        if (selectedFile == null)
+        {
+            errorMessage = "Choose an .xlsx file first.";
+            return;
+        }
+
+        if (!selectedFile.Name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
+        {
+            errorMessage = "Only .xlsx files are supported.";
+            return;
+        }
+
+        isBusy = true;
+        try
+        {
+            using var ms = new MemoryStream();
+            await using (var stream = selectedFile.OpenReadStream(MaxFileSize))
+            {
+                await stream.CopyToAsync(ms);
+            }
+            ms.Position = 0;
+
+            var snapshot = ProfileExcelParser.Parse(ms);
+            Apply(snapshot);
+            selectedFile = null;
+
+            try
+            {
+                await JS.InvokeVoidAsync("localStorage.setItem", StorageKey, JsonSerializer.Serialize(snapshot));
+            }
+            catch (Exception)
+            {
+                // Storage full or blocked: the profile still works for this session.
+            }
+        }
+        catch (InvalidDataException ex)
+        {
+            errorMessage = ex.Message;
+        }
+        catch (IOException)
+        {
+            errorMessage = $"The file is too large (max {MaxFileSize / 1024 / 1024} MB).";
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Could not read the file: " + ex.Message;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task SignOutAsync()
+    {
+        try { await JS.InvokeVoidAsync("localStorage.removeItem", StorageKey); } catch { }
+
+        currentUser = null;
+        characterStats = new();
+        battleLogs = new();
+        clubs = new();
+        characterFile = "";
+        selectedFile = null;
+        errorMessage = "";
+        activeTab = "stats";
+    }
+
+    private void Apply(ProfileSnapshot snapshot)
+    {
+        currentUser = snapshot.Profile;
+        characterStats = snapshot.CharacterStats ?? new();
+        battleLogs = snapshot.Battles ?? new();
+        clubs = snapshot.Clubs ?? new();
+        characterFile = GetCharacterFile(currentUser.MainCharacter);
+        activeTab = "stats";
+    }
+
+    private static string Dash(string? value)
+        => string.IsNullOrWhiteSpace(value) || value.StartsWith("---") ? "—" : value;
+
+    private static bool IsWin(string? result)
+        => string.Equals(result?.Trim(), "WIN", StringComparison.OrdinalIgnoreCase);
+
+    private static string FormatSize(long bytes)
+        => bytes >= 1024 * 1024 ? $"{bytes / 1024.0 / 1024.0:F1} MB" : $"{Math.Max(1, bytes / 1024)} KB";
+
+    private static string GetCharacterFile(string mainCharacter)
+    {
+        if (string.IsNullOrEmpty(mainCharacter))
+            return "";
+
+        string charName = mainCharacter.ToLowerInvariant()
+            .Replace("-", "")
+            .Replace(" ", "")
+            .Replace(".", "")
+            .Replace("'", "");
+
+        return charName switch
+        {
+            "chunli" => "chunli-sf6-art.png",
+            "akuma" => "akuma-sf6-render.png",
+            "aki" => "aki-streetfighter6-render.png",
+            "blanka" => "blanka-sf6.png",
+            "cammy" => "cammy-streetfighter6-transparent.png",
+            "deejay" => "deejay-streetfighter6-render.png",
+            "dhalsim" => "dhalsim-sf6-render.png",
+            "ed" => "ed-streetfighter6-render.png",
+            "ehonda" => "ehonda-sf6-render.png",
+            "elena" => "elena-streetfighter6-render.png",
+            "guile" => "guile-sf6-render-transparent.png",
+            "jamie" => "jamie-sf6-character-art.png",
+            "jp" => "jp-streetfighter6-render.png",
+            "juri" => "juri-streetfighter6-art-transparent.png",
+            "ken" => "ken-sf6-render.png",
+            "kimberly" => "kimberly-streetfighter6-art-transparent.png",
+            "lily" => "lily-streetfighter6-transparent.png",
+            "luke" => "luke-sf6-character-art.png",
+            "mai" => "mai-streetfighter6-render.png",
+            "manon" => "manon-streetfighter6-render.png",
+            "marisa" => "marisa-streetfighter6-render.png",
+            "rashid" => "rashid-streetfighter6-render.png",
+            "ryu" => "ryu-sf6-character-art.png",
+            "sagat" => "sagat-streetfighter6-character-render.png",
+            "terry" => "terry-bogard-streetfighter6-render-transparent.png",
+            "zangief" => "zangief-streetfighter6-transparent.png",
+            _ => "chunli-sf6-art.png"
+        };
+    }
+}

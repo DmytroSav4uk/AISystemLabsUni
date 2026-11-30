@@ -1,0 +1,90 @@
+@using StreetFighterML.Components.Services
+
+@* Classic-інпут іконками: напрямки стрілками, кнопки картинками з images/combos. Розмітка та сама, що в MatchTips (.sf-move-badge). *@
+<span class="sf-move-badge" title="@(Input?.Trim())">
+    @foreach (var part in parts)
+    {
+        if (part.Kind == ComboNotation.TokenKind.Air)
+        {
+            <span class="sf-move-air" title="Jumping attack">AIR</span>
+        }
+        else if (part.Kind == ComboNotation.TokenKind.Direction)
+        {
+            <span class="sf-motion" title="@part.MotionTitle">
+                @foreach (var d in part.Run!)
+                {
+                    <span class="@DirClass(d)">@ComboNotation.Arrow(d.Text[0])</span>
+                }
+            </span>
+        }
+        else if (part.Kind == ComboNotation.TokenKind.Button)
+        {
+            <img class="@ButtonClass(part.Token!)"
+                 src="@ComboNotation.ButtonImage(part.Token!)"
+                 alt="@ComboNotation.ButtonName(part.Token!)"
+                 title="@ButtonTitle(part.Token!)"
+                 draggable="false" />
+        }
+        else if (part.Kind == ComboNotation.TokenKind.Separator)
+        {
+            <span class="sf-move-sep" title="then">›</span>
+        }
+        else
+        {
+            <span class="sf-move-text">@part.Token!.Text</span>
+        }
+    }
+</span>
+
+@code {
+    [Parameter] public string? Input { get; set; }
+
+    private sealed record Part(
+        ComboNotation.TokenKind Kind,
+        ComboNotation.InputToken? Token,
+        List<ComboNotation.InputToken>? Run,
+        string? MotionTitle);
+
+    private List<Part> parts = new();
+
+    protected override void OnParametersSet()
+    {
+        var tokens = ComboNotation.Parse(Input);
+        parts = new List<Part>();
+
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            var t = tokens[i];
+
+            if (t.Kind == ComboNotation.TokenKind.Direction)
+            {
+                // Підряд йдучі напрямки - один рух (236 -> ↓ ↘ →)
+                int end = i;
+                while (end + 1 < tokens.Count && tokens[end + 1].Kind == ComboNotation.TokenKind.Direction) end++;
+
+                var run = tokens.GetRange(i, end - i + 1);
+                string digits = string.Concat(run.Select(r => r.Text));
+
+                string? title = null;
+                if (run.Any(r => r.Charge))
+                    title = "Hold the highlighted direction, then press the next one";
+                else if (ComboNotation.MotionNames.TryGetValue(digits, out var name))
+                    title = name;
+
+                parts.Add(new Part(t.Kind, null, run, title));
+                i = end;
+            }
+            else
+            {
+                parts.Add(new Part(t.Kind, t, null, null));
+            }
+        }
+    }
+
+    private static string DirClass(ComboNotation.InputToken d) => d.Charge ? "sf-dir is-charge" : "sf-dir";
+
+    private static string ButtonClass(ComboNotation.InputToken b) => b.Hold ? "sf-btn-img is-hold" : "sf-btn-img";
+
+    private static string ButtonTitle(ComboNotation.InputToken b) =>
+        b.Hold ? ComboNotation.ButtonName(b) + " (hold)" : ComboNotation.ButtonName(b);
+}

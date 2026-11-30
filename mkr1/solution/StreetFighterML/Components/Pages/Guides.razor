@@ -1,0 +1,347 @@
+@page "/guides"
+@using System.Text.Json
+@using StreetFighterML.Models
+@using StreetFighterML.Components.Services
+@using StreetFighterML.Components.Shared
+@inject CharacterGuideService GuideData
+@inject OllamaService Chat
+@inject IJSRuntime JS
+
+<div class="sf-page">
+
+    @if (!string.IsNullOrEmpty(characterFile))
+    {
+        <img class="sf-character" src="images/bgSprites/@characterFile" alt="" />
+    }
+
+    <div class="sf-wrap">
+
+        <h1 class="sf-title">Character Guides</h1>
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger p-3 mb-3">
+                <strong>An error occurred:</strong>
+                <p class="mb-0 mt-2">@errorMessage</p>
+            </div>
+        }
+
+        @if (!initialized)
+        {
+            <p class="sf-muted">Loading guides...</p>
+        }
+        else
+        {
+            <div class="sf-section">
+                <div class="sf-section-head">
+                    <span class="sf-section-title">Choose Character</span>
+                </div>
+                <div class="sf-section-body">
+                    <div class="sf-field">
+                        <label for="sf-guide-char">Character</label>
+                        <select id="sf-guide-char" class="sf-select" @bind="selected" @bind:after="OnCharacterChangedAsync" disabled="@isGuideLoading">
+                            <option value="">Select character...</option>
+                            @foreach (var c in characters)
+                            {
+                                <option value="@c">@c</option>
+                            }
+                        </select>
+                    </div>
+                    @if (isGuideLoading)
+                    {
+                        <p class="sf-muted mt-2">Loading guide...</p>
+                    }
+                </div>
+            </div>
+
+            @if (guide != null)
+            {
+                <div class="sf-section sf-gap">
+                    <div class="sf-section-head">
+                        <span class="sf-section-title">@guide.Name</span>
+                    </div>
+                    <div class="sf-section-body">
+
+                        <div class="sf-tabs">
+                            <button type="button" class="sf-tab is-active">Moves</button>
+                        </div>
+
+                        @if (guide.Moves.Count == 0)
+                        {
+                            <p class="sf-muted">No moves found for this character.</p>
+                        }
+                        else
+                        {
+                            @if (!guide.MovesFromOverview)
+                            {
+                                <p class="sf-muted sf-hint">
+                                    Pictures and frame data are not available yet: run the scraper again to fill CharacterGuides.xlsx.
+                                    Showing the basic move list from sf6_moves.xlsx.
+                                </p>
+                            }
+
+                            @foreach (var sec in guide.Moves.GroupBy(m => m.Section))
+                            {
+                                <h3 class="sf-g-h2">@sec.Key</h3>
+
+                                @foreach (var sub in sec.GroupBy(m => m.Subsection))
+                                {
+                                    @foreach (var card in sub)
+                                    {
+                                        <MoveCardView @key="card" Card="@card" ShowHitbox="false" />
+                                    }
+                                }
+                            }
+                        }
+
+                    </div>
+                </div>
+
+                <div class="sf-section sf-gap">
+                    <div class="sf-section-head">
+                        <span class="sf-section-title">Ask Ingrid about @guide.Name</span>
+                    </div>
+                    <div class="sf-section-body">
+                        <div class="sf-chat sf-chat-first">
+
+                            @if (messages.Count == 0)
+                            {
+                                <div class="sf-chat-msg">
+                                    <span class="sf-ingrid-avatar">
+                                        <img src="images/ingrid/ingrid.png" alt="Ingrid" />
+                                    </span>
+                                    <div class="sf-chat-col">
+                                        <div class="sf-chat-name">Ingrid</div>
+                                        <div class="sf-bubble">Ask me anything about @guide.Name: how to play, which moves to use, combos or matchups.</div>
+                                    </div>
+                                </div>
+                            }
+
+                            @for (int i = 0; i < messages.Count; i++)
+                            {
+                                var msg = messages[i];
+
+                                if (msg.IsUser)
+                                {
+                                    <div class="sf-chat-msg is-user">
+                                        <div class="sf-chat-col">
+                                            <div class="sf-chat-name">You</div>
+                                            <div class="sf-bubble sf-bubble-user">@msg.Text</div>
+                                        </div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="sf-chat-msg">
+                                        <span class="sf-ingrid-avatar">
+                                            <img src="images/ingrid/ingrid.png" alt="Ingrid" />
+                                        </span>
+                                        <div class="sf-chat-col">
+                                            <div class="sf-chat-name">Ingrid</div>
+                                            <div class="sf-bubble"><FormattedReply Text="@msg.Text" /></div>
+                                        </div>
+                                    </div>
+                                }
+                            }
+
+                            @if (isChatLoading)
+                            {
+                                <div class="sf-chat-msg">
+                                    <span class="sf-ingrid-avatar is-thinking">
+                                        <img src="images/ingrid/thinking.png" alt="Ingrid" />
+                                    </span>
+                                    <div class="sf-chat-col">
+                                        <div class="sf-chat-name">Ingrid</div>
+                                        <div class="sf-bubble">
+                                            <span class="sf-typing" aria-label="Ingrid is thinking"><i></i><i></i><i></i></span>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+
+                            <div id="sf-chat-end"></div>
+
+                            @if (!isChatLoading)
+                            {
+                                <div class="sf-suggestions">
+                                    @foreach (var s in Suggestions)
+                                    {
+                                        <button type="button" class="sf-chip" @onclick="() => SendAsync(s)">@s</button>
+                                    }
+                                </div>
+                            }
+
+                            <form class="sf-chat-form" @onsubmit="SendDraftAsync" @onsubmit:preventDefault>
+                                <input class="sf-chat-input"
+                                       type="text"
+                                       maxlength="400"
+                                       autocomplete="off"
+                                       placeholder="Ask Ingrid about this character..."
+                                       @bind="draft"
+                                       @bind:event="oninput"
+                                       disabled="@isChatLoading" />
+                                <button type="submit" class="sf-btn sf-btn-gold" disabled="@(isChatLoading || string.IsNullOrWhiteSpace(draft))">Send</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+
+@code {
+    private const string StorageKey = "sf6.profile";
+
+    private static readonly string[] Suggestions =
+    {
+        "How do I play this character?",
+        "What are the best normals for neutral?",
+        "Give me a simple combo",
+        "What is the best anti-air?",
+        "How do I defend on wake-up?",
+        "What is the best command normal for this character?"
+    };
+
+    private sealed record ChatMessage(bool IsUser, string Text);
+
+    private readonly List<ChatMessage> messages = new();
+    private List<string> characters = new();
+    private CharacterGuide? guide;
+
+    private string selected = "";
+    private string draft = "";
+    private string errorMessage = "";
+    private string characterFile = "";
+
+    private bool initialized;
+    private bool isGuideLoading;
+    private bool isChatLoading;
+    private bool scrollPending;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                characters = (await GuideData.GetCharactersAsync()).ToList();
+                await RestoreProfileAsync();
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+            }
+            finally
+            {
+                initialized = true;
+                StateHasChanged();
+            }
+        }
+
+        if (scrollPending)
+        {
+            scrollPending = false;
+            try
+            {
+                await JS.InvokeVoidAsync("eval",
+                    "document.getElementById('sf-chat-end')?.scrollIntoView({behavior:'smooth',block:'nearest'})");
+            }
+            catch (Exception)
+            {
+                // Scrolling is cosmetic only
+            }
+        }
+    }
+
+    private async Task RestoreProfileAsync()
+    {
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("localStorage.getItem", StorageKey);
+            if (string.IsNullOrEmpty(json)) return;
+
+            var main = JsonSerializer.Deserialize<ProfileSnapshot>(json)?.Profile?.MainCharacter;
+            var match = characters.FirstOrDefault(c => Normalize(c) == Normalize(main));
+            if (match != null)
+            {
+                selected = match;
+                await OnCharacterChangedAsync();
+            }
+        }
+        catch (Exception)
+        {
+            // No profile or storage unavailable
+        }
+    }
+
+    private async Task OnCharacterChangedAsync()
+    {
+        characterFile = CharacterArt.GetFile(selected);
+        messages.Clear();
+        draft = "";
+        errorMessage = "";
+        guide = null;
+
+        if (string.IsNullOrEmpty(selected)) return;
+
+        isGuideLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            guide = await GuideData.GetGuideAsync(selected);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isGuideLoading = false;
+        }
+    }
+
+    private Task SendDraftAsync() => SendAsync(draft);
+
+    private async Task SendAsync(string? text)
+    {
+        text = (text ?? "").Trim();
+        if (text.Length == 0 || isChatLoading || guide == null) return;
+
+        string forCharacter = guide.Name;
+        errorMessage = "";
+
+        var history = messages
+            .Select(m => new ChatTurn(m.IsUser ? ChatTurn.User : ChatTurn.Assistant, m.Text))
+            .ToList();
+
+        messages.Add(new ChatMessage(true, text));
+        draft = "";
+        isChatLoading = true;
+        scrollPending = true;
+        StateHasChanged();
+
+        try
+        {
+            string reply = await Chat.GetGuideReplyAsync(forCharacter, history, text);
+
+            if (guide?.Name == forCharacter)
+                messages.Add(new ChatMessage(false, reply));
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isChatLoading = false;
+            scrollPending = true;
+            StateHasChanged();
+        }
+    }
+
+    private static string Normalize(string? name)
+        => (name ?? "").ToLowerInvariant().Replace("-", "").Replace(" ", "").Replace(".", "").Replace("'", "");
+}

@@ -1,0 +1,574 @@
+﻿@page "/matchTips"
+@using System.Text.Json
+@using System.Text.RegularExpressions
+@using StreetFighterML.Models
+@using StreetFighterML.Components.Services
+@inject OllamaService CoachingService
+@inject IJSRuntime JS
+
+<div class="sf-page">
+
+    @if (!string.IsNullOrEmpty(characterFile))
+    {
+        <img class="sf-character" src="images/bgSprites/@characterFile" alt="" />
+    }
+
+    <div class="sf-wrap">
+
+        <h1 class="sf-title">Character Match-up Tips</h1>
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger p-3 mb-3">
+                <strong>An error occurred:</strong>
+                <p class="mb-0 mt-2">@errorMessage</p>
+            </div>
+        }
+
+        <div class="sf-section">
+            <div class="sf-section-head">
+                <span class="sf-section-title">Choose Characters</span>
+            </div>
+
+            <div class="sf-section-body">
+                <form @onsubmit="FetchTipsAsync" @onsubmit:preventDefault>
+                    <div class="sf-matchup">
+                        <div class="sf-field">
+                            <label for="sf-my-char">Your character</label>
+                            <select id="sf-my-char" class="sf-select" @bind="myCharacter" @bind:after="OnMyCharacterChanged" disabled="@isLoading">
+                                <option value="">Select character...</option>
+                                @foreach (var c in Characters)
+                                {
+                                    <option value="@c">@c</option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="sf-vs">
+                            <span>VS</span>
+                            <button type="button" class="sf-swap" title="Swap characters" @onclick="Swap" disabled="@isLoading">&#8646;</button>
+                        </div>
+
+                        <div class="sf-field">
+                            <label for="sf-opp-char">Opponent character</label>
+                            <select id="sf-opp-char" class="sf-select" @bind="opponentCharacter" disabled="@isLoading">
+                                <option value="">Select character...</option>
+                                @foreach (var c in Characters)
+                                {
+                                    <option value="@c">@c</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="sf-btn sf-btn-gold mt-3" disabled="@(isLoading || !CanSubmit)">
+                        @(isLoading && messages.Count == 0 ? "Ingrid is thinking..." : "Get Tips From Ingrid")
+                    </button>
+                </form>
+
+                @if (messages.Count > 0 || isLoading)
+                {
+                    <div class="sf-chat">
+
+                        @for (int i = 0; i < messages.Count; i++)
+                        {
+                            var msg = messages[i];
+
+                            if (msg.IsUser)
+                            {
+                                <div class="sf-chat-msg is-user">
+                                    <div class="sf-chat-col">
+                                        <div class="sf-chat-name">You</div>
+                                        <div class="sf-bubble sf-bubble-user">@msg.Text</div>
+                                    </div>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="sf-chat-msg">
+                                    <span class="sf-ingrid-avatar">
+                                        <img src="images/ingrid/ingrid.png" alt="Ingrid" />
+                                    </span>
+                                    <div class="sf-chat-col">
+                                        <div class="sf-chat-name">
+                                            Ingrid
+                                            @if (i == 0 && !string.IsNullOrEmpty(askedPair))
+                                            {
+                                                <small>@askedPair</small>
+                                            }
+                                        </div>
+                                        <div class="sf-bubble">@RenderFormattedTips(msg.Text)</div>
+                                    </div>
+                                </div>
+                            }
+                        }
+
+                        @if (isLoading)
+                        {
+                            <div class="sf-chat-msg">
+                                <span class="sf-ingrid-avatar is-thinking">
+                                    <img src="images/ingrid/thinking.png" alt="Ingrid" />
+                                </span>
+                                <div class="sf-chat-col">
+                                    <div class="sf-chat-name">Ingrid</div>
+                                    <div class="sf-bubble">
+                                        <span class="sf-typing" aria-label="Ingrid is thinking"><i></i><i></i><i></i></span>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+
+                        <div id="sf-chat-end"></div>
+
+                        @if (messages.Count > 0)
+                        {
+                            @if (!isLoading)
+                            {
+                                <div class="sf-suggestions">
+                                    @foreach (var s in Suggestions)
+                                    {
+                                        <button type="button" class="sf-chip" @onclick="() => SendAsync(s)">@s</button>
+                                    }
+                                </div>
+                            }
+
+                            <form class="sf-chat-form" @onsubmit="SendDraftAsync" @onsubmit:preventDefault>
+                                <input class="sf-chat-input"
+                                       type="text"
+                                       maxlength="400"
+                                       autocomplete="off"
+                                       placeholder="Ask Ingrid for more tips..."
+                                       @bind="draft"
+                                       @bind:event="oninput"
+                                       disabled="@isLoading" />
+                                <button type="submit" class="sf-btn sf-btn-gold" disabled="@(isLoading || string.IsNullOrWhiteSpace(draft))">Send</button>
+                            </form>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+
+
+@code {
+    private const string StorageKey = "sf6.profile";
+    private const string ComboImageFolder = "images/combos/";
+
+    private static readonly string[] Characters =
+    {
+        "A.K.I.", "Akuma", "Alex", "Arjun", "Blanka", "C. Viper", "Cammy", "Chun-Li",
+        "Dee Jay", "Dhalsim", "E. Honda", "Ed", "Elena", "Guile", "Ingrid", "Jamie",
+        "JP", "Juri", "Ken", "Kimberly", "Lily", "Luke", "M. Bison", "Mai",
+        "Manon", "Marisa", "Rashid", "Ryu", "Sagat", "Terry", "Yasmine", "Zangief"
+    };
+
+    /// <summary>One-click follow-up questions shown under the chat.</summary>
+    private static readonly string[] Suggestions =
+    {
+        "How do I deal with their jump-ins?",
+        "What should I do on wake-up?",
+        "Give me a good combo for this matchup",
+        "How do I punish their mistakes?"
+    };
+
+    /// <summary>Tooltips for common numpad motions.</summary>
+    private static readonly Dictionary<string, string> MotionNames = new()
+    {
+        ["236"] = "Quarter-circle forward",
+        ["214"] = "Quarter-circle back",
+        ["623"] = "Dragon punch motion",
+        ["421"] = "Reverse dragon punch motion",
+        ["41236"] = "Half-circle forward",
+        ["63214"] = "Half-circle back",
+        ["236236"] = "Double quarter-circle forward",
+        ["214214"] = "Double quarter-circle back",
+        ["22"] = "Down, down",
+        ["66"] = "Forward dash",
+        ["44"] = "Back dash",
+        ["2"] = "Down",
+        ["4"] = "Back",
+        ["6"] = "Forward",
+        ["8"] = "Up"
+    };
+
+    private static readonly Regex MoveMarkupRx = new(@"````(.*?)````", RegexOptions.Compiled);
+
+    private sealed record ChatMessage(bool IsUser, string Text);
+
+    private readonly List<ChatMessage> messages = new();
+
+    private string myCharacter = "";
+    private string opponentCharacter = "";
+    private string draft = "";
+    private string askedPair = "";
+    private string errorMessage = "";
+    private string characterFile = "";
+    private bool isLoading;
+    private bool scrollPending;
+
+    private string chatMyCharacter = "";
+    private string chatOpponentCharacter = "";
+
+    private bool CanSubmit => !string.IsNullOrEmpty(myCharacter) && !string.IsNullOrEmpty(opponentCharacter);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await RestoreProfileAsync();
+
+        if (scrollPending)
+        {
+            scrollPending = false;
+            try
+            {
+                await JS.InvokeVoidAsync("eval",
+                    "document.getElementById('sf-chat-end')?.scrollIntoView({behavior:'smooth',block:'nearest'})");
+            }
+            catch (Exception)
+            {
+            
+            }
+        }
+    }
+
+    private async Task RestoreProfileAsync()
+    {
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("localStorage.getItem", StorageKey);
+            if (string.IsNullOrEmpty(json)) return;
+
+            var main = JsonSerializer.Deserialize<ProfileSnapshot>(json)?.Profile?.MainCharacter;
+            var match = Characters.FirstOrDefault(c => Normalize(c) == Normalize(main));
+            if (match != null)
+            {
+                myCharacter = match;
+                OnMyCharacterChanged();
+                StateHasChanged();
+            }
+        }
+        catch (Exception)
+        {
+            
+        }
+    }
+
+    private void OnMyCharacterChanged() => characterFile = GetCharacterFile(myCharacter);
+
+    private void Swap()
+    {
+        (myCharacter, opponentCharacter) = (opponentCharacter, myCharacter);
+        OnMyCharacterChanged();
+    }
+
+    private async Task FetchTipsAsync()
+    {
+        if (!CanSubmit || isLoading) return;
+
+        errorMessage = "";
+        draft = "";
+        messages.Clear();
+        chatMyCharacter = myCharacter;
+        chatOpponentCharacter = opponentCharacter;
+        askedPair = $"{chatMyCharacter} vs {chatOpponentCharacter}";
+        isLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            string tips = await CoachingService.GetMatchupTipsAsync(chatMyCharacter, chatOpponentCharacter);
+            messages.Add(new ChatMessage(false, tips));
+        }
+        catch (Exception ex)
+        {
+            askedPair = "";
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private Task SendDraftAsync() => SendAsync(draft);
+
+    private async Task SendAsync(string? text)
+    {
+        text = (text ?? "").Trim();
+        if (text.Length == 0 || isLoading || messages.Count == 0) return;
+
+        errorMessage = "";
+
+        var history = messages
+            .Select(m => new ChatTurn(m.IsUser ? ChatTurn.User : ChatTurn.Assistant, m.Text))
+            .ToList();
+
+        messages.Add(new ChatMessage(true, text));
+        draft = "";
+        isLoading = true;
+        scrollPending = true;
+        StateHasChanged();
+
+        try
+        {
+            string reply = await CoachingService.GetChatReplyAsync(chatMyCharacter, chatOpponentCharacter, history, text);
+            messages.Add(new ChatMessage(false, reply));
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+            scrollPending = true;
+            StateHasChanged();
+        }
+    }
+
+    private enum TokenKind { Air, Direction, Button, Separator, Text }
+
+    private sealed record InputToken(
+        TokenKind Kind, string Text = "", string? Strength = null, bool Charge = false, bool Hold = false);
+
+    private static List<InputToken> ParseInput(string raw)
+    {
+        var tokens = new List<InputToken>();
+        string s = (raw ?? "").Trim();
+        int i = 0;
+        bool hold = false;
+
+        if (s.StartsWith("j.", StringComparison.OrdinalIgnoreCase))
+        {
+            tokens.Add(new InputToken(TokenKind.Air));
+            i = 2;
+        }
+
+        while (i < s.Length)
+        {
+            char c = s[i];
+
+            if (c is ' ' or '.') { i++; continue; }
+
+            if (c == '~')
+            {
+                tokens.Add(new InputToken(TokenKind.Separator));
+                i++;
+                continue;
+            }
+
+            if (c == '[')
+            {
+                if (i + 2 < s.Length && char.IsDigit(s[i + 1]) && s[i + 2] == ']')
+                {
+                    tokens.Add(new InputToken(TokenKind.Direction, s[i + 1].ToString(), Charge: true));
+                    i += 3;
+                }
+                else
+                {
+                    hold = true;
+                    i++;
+                }
+                continue;
+            }
+
+            if (c == ']') { hold = false; i++; continue; }
+
+            if (c >= '1' && c <= '9')
+            {
+                if (c != '5') tokens.Add(new InputToken(TokenKind.Direction, c.ToString())); // 5 = standing, adds nothing
+                i++;
+                continue;
+            }
+            if ((c == 'L' || c == 'M' || c == 'H') && i + 1 < s.Length && (s[i + 1] == 'P' || s[i + 1] == 'K'))
+            {
+                string strength = c == 'L' ? "Light" : c == 'M' ? "Medium" : "Heavy";
+                tokens.Add(new InputToken(TokenKind.Button, s[i + 1].ToString(), strength, Hold: hold));
+                i += 2;
+                continue;
+            }
+
+            if (c == 'P' || c == 'K')
+            {
+                tokens.Add(new InputToken(TokenKind.Button, c.ToString(), null, Hold: hold));
+                i++;
+                continue;
+            }
+
+            int start = i;
+            while (i < s.Length && "~[]0123456789".IndexOf(s[i]) < 0) i++;
+            if (i == start) i++;
+
+            string label = s[start..i].Trim();
+            if (label.Length > 0) tokens.Add(new InputToken(TokenKind.Text, label));
+        }
+
+        if (tokens.Count == 0 && s.Length > 0)
+            tokens.Add(new InputToken(TokenKind.Text, s));
+
+        return tokens;
+    }
+
+    private static string Arrow(char digit) => digit switch
+    {
+        '1' => "↙",
+        '2' => "↓",
+        '3' => "↘",
+        '4' => "←",
+        '6' => "→",
+        '7' => "↖",
+        '8' => "↑",
+        '9' => "↗",
+        _ => digit.ToString()
+    };
+
+    private static string ButtonImage(InputToken t) =>
+        $"{ComboImageFolder}{(t.Text == "P" ? "punch" : "kick")}{t.Strength ?? "Any"}.png";
+
+    private static string ButtonName(InputToken t) =>
+        $"{t.Strength ?? "Any strength"} {(t.Text == "P" ? "punch" : "kick")}";
+
+
+    private RenderFragment RenderMove(string input) => builder =>
+    {
+        var tokens = ParseInput(input);
+
+        builder.OpenElement(0, "span");
+        builder.AddAttribute(1, "class", "sf-move-badge");
+        builder.AddAttribute(2, "title", (input ?? "").Trim());
+
+        for (int idx = 0; idx < tokens.Count; idx++)
+        {
+            var t = tokens[idx];
+
+            switch (t.Kind)
+            {
+                case TokenKind.Air:
+                    builder.OpenElement(3, "span");
+                    builder.AddAttribute(4, "class", "sf-move-air");
+                    builder.AddAttribute(5, "title", "Jumping attack");
+                    builder.AddContent(6, "AIR");
+                    builder.CloseElement();
+                    break;
+
+                case TokenKind.Direction:
+                    {
+                      
+                        int end = idx;
+                        while (end + 1 < tokens.Count && tokens[end + 1].Kind == TokenKind.Direction) end++;
+                        var run = tokens.GetRange(idx, end - idx + 1);
+                        string digits = string.Concat(run.Select(r => r.Text));
+
+                        builder.OpenElement(7, "span");
+                        builder.AddAttribute(8, "class", "sf-motion");
+                        if (!run.Any(r => r.Charge) && MotionNames.TryGetValue(digits, out var motionName))
+                            builder.AddAttribute(9, "title", motionName);
+                        else if (run.Any(r => r.Charge))
+                            builder.AddAttribute(10, "title", "Hold the highlighted direction, then press the next one");
+
+                        foreach (var d in run)
+                        {
+                            builder.OpenElement(11, "span");
+                            builder.AddAttribute(12, "class", d.Charge ? "sf-dir is-charge" : "sf-dir");
+                            builder.AddContent(13, Arrow(d.Text[0]));
+                            builder.CloseElement();
+                        }
+                        builder.CloseElement();
+
+                        idx = end;
+                        break;
+                    }
+
+                case TokenKind.Button:
+                    builder.OpenElement(14, "img");
+                    builder.AddAttribute(15, "class", t.Hold ? "sf-btn-img is-hold" : "sf-btn-img");
+                    builder.AddAttribute(16, "src", ButtonImage(t));
+                    builder.AddAttribute(17, "alt", ButtonName(t));
+                    builder.AddAttribute(18, "title", t.Hold ? ButtonName(t) + " (hold)" : ButtonName(t));
+                    builder.AddAttribute(19, "draggable", "false");
+                    builder.CloseElement();
+                    break;
+
+                case TokenKind.Separator:
+                    builder.OpenElement(20, "span");
+                    builder.AddAttribute(21, "class", "sf-move-sep");
+                    builder.AddAttribute(22, "title", "then");
+                    builder.AddContent(23, "›");
+                    builder.CloseElement();
+                    break;
+
+                default:
+                    builder.OpenElement(24, "span");
+                    builder.AddAttribute(25, "class", "sf-move-text");
+                    builder.AddContent(26, t.Text);
+                    builder.CloseElement();
+                    break;
+            }
+        }
+
+        builder.CloseElement();
+    };
+
+    private RenderFragment RenderFormattedTips(string rawText) => builder =>
+    {
+        if (string.IsNullOrEmpty(rawText)) return;
+
+        int lastIndex = 0;
+
+        foreach (Match match in MoveMarkupRx.Matches(rawText))
+        {
+            if (match.Index > lastIndex)
+                builder.AddContent(0, rawText.Substring(lastIndex, match.Index - lastIndex));
+
+            builder.AddContent(1, RenderMove(match.Groups[1].Value));
+            lastIndex = match.Index + match.Length;
+        }
+
+        if (lastIndex < rawText.Length)
+            builder.AddContent(2, rawText.Substring(lastIndex));
+    };
+
+    private static string Normalize(string? name)
+        => (name ?? "").ToLowerInvariant().Replace("-", "").Replace(" ", "").Replace(".", "").Replace("'", "");
+
+    private static string GetCharacterFile(string mainCharacter)
+    {
+        if (string.IsNullOrEmpty(mainCharacter))
+            return "";
+
+        return Normalize(mainCharacter) switch
+        {
+            "chunli" => "chunli-sf6-art.png",
+            "akuma" => "akuma-sf6-render.png",
+            "aki" => "aki-streetfighter6-render.png",
+            "blanka" => "blanka-sf6.png",
+            "cammy" => "cammy-streetfighter6-transparent.png",
+            "deejay" => "deejay-streetfighter6-render.png",
+            "dhalsim" => "dhalsim-sf6-render.png",
+            "ed" => "ed-streetfighter6-render.png",
+            "ehonda" => "ehonda-sf6-render.png",
+            "elena" => "elena-streetfighter6-render.png",
+            "guile" => "guile-sf6-render-transparent.png",
+            "jamie" => "jamie-sf6-character-art.png",
+            "jp" => "jp-streetfighter6-render.png",
+            "juri" => "juri-streetfighter6-art-transparent.png",
+            "ken" => "ken-sf6-render.png",
+            "kimberly" => "kimberly-streetfighter6-art-transparent.png",
+            "lily" => "lily-streetfighter6-transparent.png",
+            "luke" => "luke-sf6-character-art.png",
+            "mai" => "mai-streetfighter6-render.png",
+            "manon" => "manon-streetfighter6-render.png",
+            "marisa" => "marisa-streetfighter6-render.png",
+            "rashid" => "rashid-streetfighter6-render.png",
+            "ryu" => "ryu-sf6-character-art.png",
+            "sagat" => "sagat-streetfighter6-character-render.png",
+            "terry" => "terry-bogard-streetfighter6-render-transparent.png",
+            "zangief" => "zangief-streetfighter6-transparent.png",
+            _ => ""
+        };
+    }
+}

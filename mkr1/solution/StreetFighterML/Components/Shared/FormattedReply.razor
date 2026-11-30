@@ -1,0 +1,43 @@
+@using System.Text.RegularExpressions
+
+@* Звичайний текст лишається текстом, кожен ````input```` перетворюється на MoveInput. *@
+@foreach (var part in BuildParts())
+{
+    if (part.IsMove)
+    {
+        <MoveInput Input="@part.Value" />
+    }
+    else
+    {
+        <text>@part.Value</text>
+    }
+}
+
+@code {
+    [Parameter] public string? Text { get; set; }
+
+    private static readonly Regex MoveMarkupRx = new(@"````(.*?)````", RegexOptions.Compiled);
+
+    private sealed record Part(bool IsMove, string Value);
+
+    private List<Part> BuildParts()
+    {
+        var parts = new List<Part>();
+        string raw = Text ?? "";
+        int last = 0;
+
+        foreach (Match match in MoveMarkupRx.Matches(raw))
+        {
+            if (match.Index > last)
+                parts.Add(new Part(false, raw.Substring(last, match.Index - last)));
+
+            parts.Add(new Part(true, match.Groups[1].Value));
+            last = match.Index + match.Length;
+        }
+
+        if (last < raw.Length)
+            parts.Add(new Part(false, raw.Substring(last)));
+
+        return parts;
+    }
+}

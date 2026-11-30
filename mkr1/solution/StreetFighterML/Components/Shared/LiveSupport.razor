@@ -1,0 +1,614 @@
+﻿@implements IAsyncDisposable
+@using System.IO
+@using System.Text.RegularExpressions
+@using Microsoft.Maui.Storage
+@inject VersusWatcher Watcher
+@inject OllamaService Ollama
+@inject IJSRuntime JS
+
+<div class="sf-live-page">
+
+    @* ===== Slim toolbar: watch + side (no big header) ===== *@
+    <div class="sf-live-bar">
+        <div class="sf-live-status @(watching ? "is-on" : "")">
+            <span class="sf-live-dot"></span>
+            <span>@(watching ? "Watching" : "Idle")</span>
+        </div>
+
+        <div class="sf-side-group">
+            <span class="sf-side-label">I play</span>
+            <button type="button"
+                    class="sf-side-btn @(iAmLeft ? "is-active" : "")"
+                    @onclick="() => SetSide(true)">
+                Left
+            </button>
+            <button type="button"
+                    class="sf-side-btn @(!iAmLeft ? "is-active" : "")"
+                    @onclick="() => SetSide(false)">
+                Right
+            </button>
+        </div>
+
+        @if (watching)
+        {
+            <button class="sf-btn sf-btn-danger" @onclick="StopAsync">Stop watch</button>
+        }
+        else
+        {
+            <button class="sf-btn sf-btn-gold" @onclick="StartAsync" disabled="@(!Watcher.IsSupported)">Start watch</button>
+        }
+    </div>
+
+    @if (!Watcher.IsSupported)
+    {
+        <div class="sf-live-alert">Screen watching is available on Windows only.</div>
+    }
+
+    @* ===== Chat (same look as MatchTips) ===== *@
+    <div class="sf-chat">
+
+        @if (match != null)
+        {
+            <div class="sf-chat-match">
+                <span>@match.LeftCharacter</span>
+                <b>VS</b>
+                <span>@match.RightCharacter</span>
+            </div>
+        }
+
+        <div class="sf-chat-scroll">
+            @for (int i = 0; i < messages.Count; i++)
+            {
+                var msg = messages[i];
+                bool isUser = msg.Role == ChatTurn.User;
+
+                if (isUser)
+                {
+                    <div class="sf-chat-msg is-user">
+                        <div class="sf-chat-col">
+                            <div class="sf-chat-name">You</div>
+                            <div class="sf-bubble sf-bubble-user">@msg.Text</div>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="sf-chat-msg">
+                        <span class="sf-ingrid-avatar">
+                            <img src="images/ingrid/ingrid.png" alt="Ingrid" />
+                        </span>
+                        <div class="sf-chat-col">
+                            <div class="sf-chat-name">
+                                Ingrid
+                                @if (match != null && i == 0)
+                                {
+                                    <small>@match.LeftCharacter vs @match.RightCharacter</small>
+                                }
+                            </div>
+                            <div class="sf-bubble">@RenderFormattedTips(msg.Text)</div>
+                        </div>
+                    </div>
+                }
+            }
+
+            @if (thinking)
+            {
+                <div class="sf-chat-msg">
+                    <span class="sf-ingrid-avatar is-thinking">
+                        <img src="images/ingrid/thinking.png" alt="Ingrid" />
+                    </span>
+                    <div class="sf-chat-col">
+                        <div class="sf-chat-name">Ingrid</div>
+                        <div class="sf-bubble">
+                            <span class="sf-typing" aria-label="Ingrid is thinking"><i></i><i></i><i></i></span>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <div id="sf-chat-end"></div>
+        </div>
+
+        @if (match != null && !thinking)
+        {
+            <div class="sf-suggestions">
+                @foreach (var s in Suggestions)
+                {
+                    <button type="button" class="sf-chip" @onclick="() => SendAsync(s)">@s</button>
+                }
+            </div>
+        }
+
+        <form class="sf-chat-form" @onsubmit="SendDraftAsync" @onsubmit:preventDefault="true">
+            <input class="sf-chat-input"
+                   type="text"
+                   maxlength="400"
+                   autocomplete="off"
+                   placeholder="@(match == null ? "Waiting for a match..." : "Ask Ingrid for more tips...")"
+                   @bind="input"
+                   @bind:event="oninput"
+                   disabled="@(match == null || thinking)" />
+            <button type="submit"
+                    class="sf-btn sf-btn-gold"
+                    disabled="@(match == null || thinking || string.IsNullOrWhiteSpace(input))">
+                Send
+            </button>
+        </form>
+    </div>
+
+    @if (isDebug)
+    {
+        <details class="sf-debug-panel">
+            <summary>Debug: What Watcher / Detector Sees</summary>
+            <div class="sf-debug-meta">
+                <div><strong>Watcher.IsRunning:</strong> @Watcher.IsRunning | <strong>Watcher.IsSupported:</strong> @Watcher.IsSupported</div>
+                <div><strong>Ticks:</strong> @debugTicks | <strong>Last check:</strong> @lastCheckTime</div>
+                <div><strong>Last frame:</strong> @lastFrameSummary</div>
+                <div><strong>State:</strong> @lastStateSummary</div>
+                <div><strong>Last status:</strong> @lastDebugStatus</div>
+                <button type="button" class="sf-btn sf-btn-gold" @onclick="RefreshDebugCrops">Refresh crops</button>
+            </div>
+            @if (!string.IsNullOrEmpty(leftDataUrl) && !string.IsNullOrEmpty(rightDataUrl))
+            {
+                <div class="sf-debug-crops">
+                    <div>
+                        <div>Left crop (224x224)</div>
+                        <img src="@leftDataUrl" width="160" height="160" />
+                    </div>
+                    <div>
+                        <div>Right crop (224x224)</div>
+                        <img src="@rightDataUrl" width="160" height="160" />
+                    </div>
+                </div>
+            }
+        </details>
+    }
+
+</div>
+
+@code {
+    private const string SidePrefKey = "livesupport.iAmLeft";
+    private const string ComboImageFolder = "images/combos/";
+
+#if DEBUG
+    private readonly bool isDebug = true;
+#else
+    private readonly bool isDebug = false;
+#endif
+
+    /// <summary>One-click follow-up questions shown under the chat.</summary>
+    private static readonly string[] Suggestions =
+    {
+        "How do I deal with their jump-ins?",
+        "What should I do on wake-up?",
+        "Give me a good combo for this matchup",
+        "How do I punish their mistakes?"
+    };
+
+    /// <summary>Tooltips for common numpad motions.</summary>
+    private static readonly Dictionary<string, string> MotionNames = new()
+    {
+        ["236"] = "Quarter-circle forward",
+        ["214"] = "Quarter-circle back",
+        ["623"] = "Dragon punch motion",
+        ["421"] = "Reverse dragon punch motion",
+        ["41236"] = "Half-circle forward",
+        ["63214"] = "Half-circle back",
+        ["236236"] = "Double quarter-circle forward",
+        ["214214"] = "Double quarter-circle back",
+        ["22"] = "Down, down",
+        ["66"] = "Forward dash",
+        ["44"] = "Back dash",
+        ["2"] = "Down",
+        ["4"] = "Back",
+        ["6"] = "Forward",
+        ["8"] = "Up"
+    };
+
+    private static readonly Regex MoveMarkupRx = new(@"````(.*?)````", RegexOptions.Compiled);
+
+    private sealed record Msg(string Role, string Text);
+
+    private readonly List<Msg> messages = new();
+    private CancellationTokenSource? replyCts;
+
+    private VersusMatch? match;
+    private bool watching;
+    private bool thinking;
+    private bool iAmLeft = true;
+    private bool scrollPending;
+    private string input = "";
+
+    private int debugTicks;
+    private string lastCheckTime = "-";
+    private string lastFrameSummary = "-";
+    private string lastStateSummary = "-";
+    private string lastDebugStatus = "Waiting...";
+    private string? leftDataUrl;
+    private string? rightDataUrl;
+
+    protected override void OnInitialized()
+    {
+        iAmLeft = Preferences.Default.Get(SidePrefKey, true);
+        messages.Add(new Msg(ChatTurn.Assistant,
+            "Hello there! Start the watch and I will provide you with live support."));
+
+        Watcher.MatchDetected += OnMatchDetected;
+        Watcher.Error += OnWatcherError;
+        Watcher.FrameEvaluated += OnFrameEvaluated;
+        watching = Watcher.IsRunning;
+
+        if (isDebug)
+            RefreshDebugCrops();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!scrollPending) return;
+        scrollPending = false;
+
+        try
+        {
+            await JS.InvokeVoidAsync("eval",
+                "document.getElementById('sf-chat-end')?.scrollIntoView({behavior:'smooth',block:'nearest'})");
+        }
+        catch (Exception) { }
+    }
+
+    private void AddMessage(string role, string text)
+    {
+        messages.Add(new Msg(role, text));
+        scrollPending = true;
+    }
+
+    private async Task StartAsync()
+    {
+        await Watcher.StartAsync();
+        watching = Watcher.IsRunning;
+        lastCheckTime = DateTime.Now.ToString("HH:mm:ss.fff");
+        lastDebugStatus = watching ? "Started watcher" : "Watcher did not start";
+        if (isDebug)
+            RefreshDebugCrops();
+
+        if (watching)
+            AddMessage(ChatTurn.Assistant,
+                "I am watching your screen now. Start a match and I will tell you when I see the Versus screen.");
+    }
+
+    private async Task StopAsync()
+    {
+        await Watcher.StopAsync();
+        watching = false;
+        lastCheckTime = DateTime.Now.ToString("HH:mm:ss.fff");
+        lastDebugStatus = "Stopped watcher";
+        if (isDebug)
+            RefreshDebugCrops();
+
+        AddMessage(ChatTurn.Assistant, "I stopped watching. Call me when you need me!");
+    }
+
+    private void SetSide(bool left)
+    {
+        iAmLeft = left;
+        Preferences.Default.Set(SidePrefKey, left);
+    }
+
+    private void OnFrameEvaluated(WatcherTelemetry t) => _ = InvokeAsync(() =>
+    {
+        if (!isDebug) return;
+
+        debugTicks = t.Tick;
+        lastCheckTime = DateTime.Now.ToString("HH:mm:ss.fff");
+        lastFrameSummary = $"IsVersus={t.Frame.IsVersus} | L: {t.Frame.Left.Label} ({t.Frame.Left.Confidence:0.000}) | R: {t.Frame.Right.Label} ({t.Frame.Right.Confidence:0.000})";
+        lastStateSummary = $"Hits={t.Hits} | Misses={t.Misses} | Armed={t.Armed} | Candidate={t.Candidate ?? "none"}";
+        StateHasChanged();
+    });
+
+    // Raised on a background thread
+    private void OnMatchDetected(VersusMatch found) => _ = InvokeAsync(() =>
+    {
+        lastCheckTime = DateTime.Now.ToString("HH:mm:ss.fff");
+        lastDebugStatus = $"Match: {found.LeftCharacter} vs {found.RightCharacter}";
+        if (isDebug)
+            RefreshDebugCrops();
+
+        return HandleMatchAsync(found);
+    });
+
+    private void OnWatcherError(string message) => _ = InvokeAsync(() =>
+    {
+        watching = false;
+        lastCheckTime = DateTime.Now.ToString("HH:mm:ss.fff");
+        lastDebugStatus = "Error: " + message;
+        AddMessage(ChatTurn.Assistant, "I lost sight of the screen: " + message);
+        StateHasChanged();
+    });
+
+    private async Task HandleMatchAsync(VersusMatch found)
+    {
+        replyCts?.Cancel();
+        replyCts = new CancellationTokenSource();
+        var ct = replyCts.Token;
+
+        match = found;
+        AddMessage(ChatTurn.Assistant, $"I see it! {found.LeftCharacter} vs {found.RightCharacter}.");
+        thinking = true;
+        scrollPending = true;
+        StateHasChanged();
+
+        try
+        {
+            var (me, opponent) = Sides();
+            string tips = await Ollama.GetMatchupTipsAsync(me, opponent, ct);
+            AddMessage(ChatTurn.Assistant, tips);
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            thinking = false;
+            scrollPending = true;
+            StateHasChanged();
+        }
+    }
+
+    private Task SendDraftAsync() => SendAsync(input);
+
+    private async Task SendAsync(string? text)
+    {
+        text = (text ?? "").Trim();
+        if (match == null || text.Length == 0 || thinking) return;
+
+        input = "";
+
+        // History before the new question, without the greeting and system lines
+        var history = messages.Skip(1).Select(m => new ChatTurn(m.Role, m.Text)).ToList();
+        AddMessage(ChatTurn.User, text);
+        thinking = true;
+        StateHasChanged();
+
+        replyCts?.Cancel();
+        replyCts = new CancellationTokenSource();
+
+        try
+        {
+            var (me, opponent) = Sides();
+            string answer = await Ollama.GetChatReplyAsync(me, opponent, history, text, replyCts.Token);
+            AddMessage(ChatTurn.Assistant, answer);
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            thinking = false;
+            scrollPending = true;
+            StateHasChanged();
+        }
+    }
+
+    private (string Me, string Opponent) Sides() =>
+        iAmLeft ? (match!.LeftCharacter, match.RightCharacter)
+                : (match!.RightCharacter, match.LeftCharacter);
+
+    private void RefreshDebugCrops()
+    {
+        var dir = Path.Combine(FileSystem.AppDataDirectory, "debug_crops");
+        var leftPath = Path.Combine(dir, "left.png");
+        var rightPath = Path.Combine(dir, "right.png");
+
+        if (File.Exists(leftPath))
+            leftDataUrl = "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(leftPath));
+        if (File.Exists(rightPath))
+            rightDataUrl = "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(rightPath));
+    }
+
+    // ================= Combo input rendering (same as MatchTips) =================
+
+    private enum TokenKind { Air, Direction, Button, Separator, Text }
+
+    private sealed record InputToken(
+        TokenKind Kind, string Text = "", string? Strength = null, bool Charge = false, bool Hold = false);
+
+    private static List<InputToken> ParseInput(string raw)
+    {
+        var tokens = new List<InputToken>();
+        string s = (raw ?? "").Trim();
+        int i = 0;
+        bool hold = false;
+
+        if (s.StartsWith("j.", StringComparison.OrdinalIgnoreCase))
+        {
+            tokens.Add(new InputToken(TokenKind.Air));
+            i = 2;
+        }
+
+        while (i < s.Length)
+        {
+            char c = s[i];
+
+            if (c is ' ' or '.') { i++; continue; }
+
+            if (c == '~')
+            {
+                tokens.Add(new InputToken(TokenKind.Separator));
+                i++;
+                continue;
+            }
+
+            if (c == '[')
+            {
+                if (i + 2 < s.Length && char.IsDigit(s[i + 1]) && s[i + 2] == ']')
+                {
+                    tokens.Add(new InputToken(TokenKind.Direction, s[i + 1].ToString(), Charge: true));
+                    i += 3;
+                }
+                else
+                {
+                    hold = true;
+                    i++;
+                }
+                continue;
+            }
+
+            if (c == ']') { hold = false; i++; continue; }
+
+            if (c >= '1' && c <= '9')
+            {
+                if (c != '5') tokens.Add(new InputToken(TokenKind.Direction, c.ToString())); // 5 = standing, adds nothing
+                i++;
+                continue;
+            }
+
+            if ((c == 'L' || c == 'M' || c == 'H') && i + 1 < s.Length && (s[i + 1] == 'P' || s[i + 1] == 'K'))
+            {
+                string strength = c == 'L' ? "Light" : c == 'M' ? "Medium" : "Heavy";
+                tokens.Add(new InputToken(TokenKind.Button, s[i + 1].ToString(), strength, Hold: hold));
+                i += 2;
+                continue;
+            }
+
+            if (c == 'P' || c == 'K')
+            {
+                tokens.Add(new InputToken(TokenKind.Button, c.ToString(), null, Hold: hold));
+                i++;
+                continue;
+            }
+
+            int start = i;
+            while (i < s.Length && "~[]0123456789".IndexOf(s[i]) < 0) i++;
+            if (i == start) i++;
+
+            string label = s[start..i].Trim();
+            if (label.Length > 0) tokens.Add(new InputToken(TokenKind.Text, label));
+        }
+
+        if (tokens.Count == 0 && s.Length > 0)
+            tokens.Add(new InputToken(TokenKind.Text, s));
+
+        return tokens;
+    }
+
+    private static string Arrow(char digit) => digit switch
+    {
+        '1' => "↙",
+        '2' => "↓",
+        '3' => "↘",
+        '4' => "←",
+        '6' => "→",
+        '7' => "↖",
+        '8' => "↑",
+        '9' => "↗",
+        _ => digit.ToString()
+    };
+
+    private static string ButtonImage(InputToken t) =>
+        $"{ComboImageFolder}{(t.Text == "P" ? "punch" : "kick")}{t.Strength ?? "Any"}.png";
+
+    private static string ButtonName(InputToken t) =>
+        $"{t.Strength ?? "Any strength"} {(t.Text == "P" ? "punch" : "kick")}";
+
+    private RenderFragment RenderMove(string input) => builder =>
+    {
+        var tokens = ParseInput(input);
+
+        builder.OpenElement(0, "span");
+        builder.AddAttribute(1, "class", "sf-move-badge");
+        builder.AddAttribute(2, "title", (input ?? "").Trim());
+
+        for (int idx = 0; idx < tokens.Count; idx++)
+        {
+            var t = tokens[idx];
+
+            switch (t.Kind)
+            {
+                case TokenKind.Air:
+                    builder.OpenElement(3, "span");
+                    builder.AddAttribute(4, "class", "sf-move-air");
+                    builder.AddAttribute(5, "title", "Jumping attack");
+                    builder.AddContent(6, "AIR");
+                    builder.CloseElement();
+                    break;
+
+                case TokenKind.Direction:
+                    {
+                        int end = idx;
+                        while (end + 1 < tokens.Count && tokens[end + 1].Kind == TokenKind.Direction) end++;
+                        var run = tokens.GetRange(idx, end - idx + 1);
+                        string digits = string.Concat(run.Select(r => r.Text));
+
+                        builder.OpenElement(7, "span");
+                        builder.AddAttribute(8, "class", "sf-motion");
+                        if (!run.Any(r => r.Charge) && MotionNames.TryGetValue(digits, out var motionName))
+                            builder.AddAttribute(9, "title", motionName);
+                        else if (run.Any(r => r.Charge))
+                            builder.AddAttribute(10, "title", "Hold the highlighted direction, then press the next one");
+
+                        foreach (var d in run)
+                        {
+                            builder.OpenElement(11, "span");
+                            builder.AddAttribute(12, "class", d.Charge ? "sf-dir is-charge" : "sf-dir");
+                            builder.AddContent(13, Arrow(d.Text[0]));
+                            builder.CloseElement();
+                        }
+                        builder.CloseElement();
+
+                        idx = end;
+                        break;
+                    }
+
+                case TokenKind.Button:
+                    builder.OpenElement(14, "img");
+                    builder.AddAttribute(15, "class", t.Hold ? "sf-btn-img is-hold" : "sf-btn-img");
+                    builder.AddAttribute(16, "src", ButtonImage(t));
+                    builder.AddAttribute(17, "alt", ButtonName(t));
+                    builder.AddAttribute(18, "title", t.Hold ? ButtonName(t) + " (hold)" : ButtonName(t));
+                    builder.AddAttribute(19, "draggable", "false");
+                    builder.CloseElement();
+                    break;
+
+                case TokenKind.Separator:
+                    builder.OpenElement(20, "span");
+                    builder.AddAttribute(21, "class", "sf-move-sep");
+                    builder.AddAttribute(22, "title", "then");
+                    builder.AddContent(23, "›");
+                    builder.CloseElement();
+                    break;
+
+                default:
+                    builder.OpenElement(24, "span");
+                    builder.AddAttribute(25, "class", "sf-move-text");
+                    builder.AddContent(26, t.Text);
+                    builder.CloseElement();
+                    break;
+            }
+        }
+
+        builder.CloseElement();
+    };
+
+    private RenderFragment RenderFormattedTips(string rawText) => builder =>
+    {
+        if (string.IsNullOrEmpty(rawText)) return;
+
+        int lastIndex = 0;
+
+        foreach (Match m in MoveMarkupRx.Matches(rawText))
+        {
+            if (m.Index > lastIndex)
+                builder.AddContent(0, rawText.Substring(lastIndex, m.Index - lastIndex));
+
+            builder.AddContent(1, RenderMove(m.Groups[1].Value));
+            lastIndex = m.Index + m.Length;
+        }
+
+        if (lastIndex < rawText.Length)
+            builder.AddContent(2, rawText.Substring(lastIndex));
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        Watcher.MatchDetected -= OnMatchDetected;
+        Watcher.Error -= OnWatcherError;
+        Watcher.FrameEvaluated -= OnFrameEvaluated;
+        replyCts?.Cancel();
+        await Watcher.StopAsync();   // closing the window stops screen capture
+    }
+}

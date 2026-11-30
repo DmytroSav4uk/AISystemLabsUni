@@ -1,0 +1,281 @@
+﻿@page "/matchmaking"
+@using System.Globalization
+@using System.Text.Json
+@using Microsoft.Maui.ApplicationModel
+@using Microsoft.Maui.Storage
+@using StreetFighterML.Models
+@using StreetFighterML.Components.Services
+@inject MatchmakingService MatchmakingService
+@inject ExcelDataLoaderService DataLoader
+@inject IJSRuntime JS
+
+<div class="sf-page">
+
+    @if (!string.IsNullOrEmpty(characterFile))
+    {
+        <img class="sf-character" src="images/bgSprites/@characterFile" alt="" />
+    }
+
+    <div class="sf-wrap">
+
+        <h1 class="sf-title">Matchmaking</h1>
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger p-3 mb-3">
+                <strong>An error occurred:</strong>
+                <p class="mb-0 mt-2">@errorMessage</p>
+            </div>
+        }
+
+        @if (!initialized)
+        {
+            <p class="sf-muted">Loading...</p>
+        }
+        else if (currentUser == null)
+        {
+            <div class="sf-section">
+                <div class="sf-section-head">
+                    <span class="sf-section-title">Sign in required</span>
+                </div>
+                <div class="sf-section-body">
+                    <a class="sf-btn sf-btn-gold sf-btn-link" href="/">Sign in &rsaquo;</a>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="sf-header">
+                <div class="sf-profile">
+                    <div class="sf-avatar" style="background-image: url('images/bgSprites/@characterFile');"></div>
+                    <div class="sf-profile-info">
+                        <div class="sf-rank-title">@currentUser.Title</div>
+                        <div class="sf-fighter-name"><span class="sf-pc">PC</span>@currentUser.FighterName</div>
+                        <div class="sf-code">User Code: @currentUser.UserCodeCfn</div>
+                        <div class="sf-bar">
+                            <span>Skill Index</span>
+                            <b>@currentUser.SkillIndex.ToString("F2", CultureInfo.InvariantCulture)</b>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="sf-gold-card">
+                    <div class="sf-card-title">Matchmaking</div>
+                    <button class="sf-btn sf-btn-white" @onclick="FindMatches" disabled="@(isBusy || !modelReady)">
+                        @(isBusy ? "Loading..." : "Find Opponents ›")
+                    </button>
+                </div>
+
+                <div class="sf-red-card">
+                    <div class="sf-card-title">Main</div>
+                    <div class="sf-card-sub">@currentUser.MainCharacter</div>
+                </div>
+            </div>
+
+            <div class="sf-section">
+                <div class="sf-section-head">
+                    <span class="sf-section-title">Recommended Opponents</span>
+                </div>
+
+                <div class="sf-section-body">
+                    @if (matchedOpponents.Any())
+                    {
+                        <div class="sf-opponents">
+                            @foreach (var player in matchedOpponents)
+                            {
+                                <div class="sf-opponent">
+                                    <div class="sf-opponent-head">
+                                        <strong>@player.FighterName</strong>
+                                        <span class="sf-badge">@player.MainCharacter</span>
+                                    </div>
+
+                                    <div class="sf-row"><span>Skill Index</span><b>@player.SkillIndex.ToString("F2", CultureInfo.InvariantCulture)</b></div>
+                                    <div class="sf-row"><span>Skill Difference</span><b>@(Math.Abs(player.SkillIndex - currentUser.SkillIndex).ToString("F2", CultureInfo.InvariantCulture))</b></div>
+                                    <div class="sf-row"><span>User Code</span><b>@player.UserCodeCfn</b></div>
+
+                                    <button class="sf-btn sf-btn-gold mt-2"
+                                            @onclick="() => OpenProfileAsync(player)"
+                                            disabled="@(!HasProfileLink(player))">
+                                        View Profile &rsaquo;
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+                    else if (searched)
+                    {
+                        <p class="sf-muted">No opponents found.</p>
+                    }
+                    else
+                    {
+                        <p class="sf-muted">Click "Find Opponents" to load matched players.</p>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+
+@code {
+    // Same key as the Profile page: the profile lives in localStorage after sign in.
+    private const string StorageKey = "sf6.profile";
+    private const string BucklerProfileUrl = "https://www.streetfighter.com/6/buckler/profile/";
+
+    private PlayerData? currentUser;
+    private List<PlayerData> allPlayers = new();
+    private List<PlayerData> matchedOpponents = new();
+
+    private string errorMessage = "";
+    private string characterFile = "";
+    private bool initialized;
+    private bool isBusy;
+    private bool modelReady;
+    private bool searched;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        try
+        {
+            currentUser = await LoadProfileFromStorageAsync();
+
+            if (currentUser != null)
+            {
+                characterFile = GetCharacterFile(currentUser.MainCharacter);
+                initialized = true;
+                isBusy = true;
+                StateHasChanged();
+
+                allPlayers = await DataLoader.LoadAllPlayersAsync();
+                if (allPlayers.Any())
+                {
+                    string modelPath = Path.Combine(FileSystem.AppDataDirectory, "matchmaking_model.zip");
+                    await Task.Run(() => MatchmakingService.LoadOrTrainModel(allPlayers, modelPath));
+                    modelReady = true;
+                }
+                else
+                {
+                    errorMessage = "Failed to load player data from Excel files.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isBusy = false;
+            initialized = true;
+            StateHasChanged();
+        }
+    }
+
+    // Builds the matchmaking user from the profile saved by the Profile page.
+    private async Task<PlayerData?> LoadProfileFromStorageAsync()
+    {
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("localStorage.getItem", StorageKey);
+            if (string.IsNullOrEmpty(json)) return null;
+
+            var profile = JsonSerializer.Deserialize<ProfileSnapshot>(json)?.Profile;
+            if (profile == null || string.IsNullOrEmpty(profile.FighterName)) return null;
+
+            float.TryParse(profile.SkillIndex, NumberStyles.Float, CultureInfo.InvariantCulture, out float skill);
+
+            return new PlayerData
+            {
+                CfnId = profile.CfnId,
+                FighterName = profile.FighterName,
+                UserCodeCfn = profile.UserCode,
+                Title = profile.Title,
+                MainCharacter = profile.MainCharacter,
+                SkillIndex = skill
+            };
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private void FindMatches()
+    {
+        if (currentUser == null || !allPlayers.Any()) return;
+
+        try
+        {
+            errorMessage = "";
+            matchedOpponents = MatchmakingService.FindOpponents(currentUser, allPlayers);
+            searched = true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+
+    // Only numeric ids are valid Buckler profile ids.
+    private static bool HasProfileLink(PlayerData player)
+        => !string.IsNullOrEmpty(player.CfnId) && player.CfnId.All(char.IsDigit);
+
+    private async Task OpenProfileAsync(PlayerData player)
+    {
+        if (!HasProfileLink(player)) return;
+
+        try
+        {
+            await Launcher.Default.OpenAsync(new Uri(BucklerProfileUrl + player.CfnId));
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Could not open the browser: " + ex.Message;
+        }
+    }
+
+    private static string GetCharacterFile(string? mainCharacter)
+    {
+        if (string.IsNullOrEmpty(mainCharacter))
+            return "";
+
+        string charName = mainCharacter.ToLowerInvariant()
+            .Replace("-", "")
+            .Replace(" ", "")
+            .Replace(".", "")
+            .Replace("'", "");
+
+        return charName switch
+        {
+            "chunli" => "chunli-sf6-art.png",
+            "akuma" => "akuma-sf6-render.png",
+            "aki" => "aki-streetfighter6-render.png",
+            "blanka" => "blanka-sf6.png",
+            "cammy" => "cammy-streetfighter6-transparent.png",
+            "deejay" => "deejay-streetfighter6-render.png",
+            "dhalsim" => "dhalsim-sf6-render.png",
+            "ed" => "ed-streetfighter6-render.png",
+            "ehonda" => "ehonda-sf6-render.png",
+            "elena" => "elena-streetfighter6-render.png",
+            "guile" => "guile-sf6-render-transparent.png",
+            "jamie" => "jamie-sf6-character-art.png",
+            "jp" => "jp-streetfighter6-render.png",
+            "juri" => "juri-streetfighter6-art-transparent.png",
+            "ken" => "ken-sf6-render.png",
+            "kimberly" => "kimberly-streetfighter6-art-transparent.png",
+            "lily" => "lily-streetfighter6-transparent.png",
+            "luke" => "luke-sf6-character-art.png",
+            "mai" => "mai-streetfighter6-render.png",
+            "manon" => "manon-streetfighter6-render.png",
+            "marisa" => "marisa-streetfighter6-render.png",
+            "rashid" => "rashid-streetfighter6-render.png",
+            "ryu" => "ryu-sf6-character-art.png",
+            "sagat" => "sagat-streetfighter6-character-render.png",
+            "terry" => "terry-bogard-streetfighter6-render-transparent.png",
+            "zangief" => "zangief-streetfighter6-transparent.png",
+            _ => "chunli-sf6-art.png"
+        };
+    }
+}

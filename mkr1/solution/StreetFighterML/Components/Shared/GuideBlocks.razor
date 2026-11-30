@@ -1,0 +1,103 @@
+@using StreetFighterML.Models
+@using Microsoft.Maui.ApplicationModel
+
+@* Блоки тексту гайду: абзаци, списки (підряд йдучі пункти -> один ul), таблиці, посилання. *@
+@foreach (var run in BuildRuns())
+{
+    if (run.Kind == "List")
+    {
+        <ul class="sf-g-list">
+            @foreach (var b in run.Items)
+            {
+                <li>
+                    @b.Text
+                    @foreach (var l in b.Links)
+                    {
+                        <a class="sf-g-link" href="#" @onclick="() => OpenAsync(l.Url)" @onclick:preventDefault>@l.Label &rsaquo;</a>
+                    }
+                </li>
+            }
+        </ul>
+    }
+    else if (run.Kind == "Table")
+    {
+        <div class="sf-g-tablewrap">
+            <table class="sf-g-table">
+                @foreach (var b in run.Items)
+                {
+                    <tr>
+                        @foreach (var cell in Cells(b.Text))
+                        {
+                            if (b.Type == "Table header")
+                            {
+                                <th>@cell</th>
+                            }
+                            else
+                            {
+                                <td>@cell</td>
+                            }
+                        }
+                    </tr>
+                }
+            </table>
+        </div>
+    }
+    else
+    {
+        var b = run.Items[0];
+        <p class="@(b.Type == "Table caption" ? "sf-g-caption" : "sf-g-p")">
+            @b.Text
+            @foreach (var l in b.Links)
+            {
+                <a class="sf-g-link" href="#" @onclick="() => OpenAsync(l.Url)" @onclick:preventDefault>@l.Label &rsaquo;</a>
+            }
+        </p>
+    }
+}
+
+@code {
+    [Parameter] public IReadOnlyList<GuideBlock> Blocks { get; set; } = Array.Empty<GuideBlock>();
+
+    private sealed record Run(string Kind, List<GuideBlock> Items);
+
+    private List<Run> BuildRuns()
+    {
+        var runs = new List<Run>();
+        Run? cur = null;
+
+        foreach (var b in Blocks)
+        {
+            string kind = b.Type switch
+            {
+                "List" => "List",
+                "Table header" or "Table row" => "Table",
+                _ => "Text"
+            };
+
+            // Списки і таблиці склеюються, абзаци - ні.
+            if (cur == null || cur.Kind != kind || kind == "Text")
+            {
+                cur = new Run(kind, new List<GuideBlock>());
+                runs.Add(cur);
+            }
+            cur.Items.Add(b);
+        }
+
+        return runs;
+    }
+
+    private static IEnumerable<string> Cells(string text) =>
+        text.Split('|').Select(s => s.Trim());
+
+    private static async Task OpenAsync(string url)
+    {
+        try
+        {
+            await Launcher.Default.OpenAsync(new Uri(url));
+        }
+        catch (Exception)
+        {
+            // Не вдалось відкрити браузер - нічого критичного
+        }
+    }
+}

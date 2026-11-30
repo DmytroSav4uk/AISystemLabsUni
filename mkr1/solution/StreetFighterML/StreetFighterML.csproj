@@ -1,0 +1,200 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+    <PropertyGroup>
+        <TargetFrameworks>net9.0-android;net9.0-ios;net9.0-maccatalyst</TargetFrameworks>
+        <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net9.0-windows10.0.19041.0</TargetFrameworks>
+        <!-- Uncomment to also build the tizen app. You will need to install tizen by following this: https://github.com/Samsung/Tizen.NET -->
+        <!-- <TargetFrameworks>$(TargetFrameworks);net9.0-tizen</TargetFrameworks> -->
+
+        <!-- Note for MacCatalyst:
+            The default runtime is maccatalyst-x64, except in Release config, in which case the default is maccatalyst-x64;maccatalyst-arm64.
+            When specifying both architectures, use the plural <RuntimeIdentifiers> instead of the singular <RuntimeIdentifier>.
+            The Mac App Store will NOT accept apps with ONLY maccatalyst-arm64 indicated;
+            either BOTH runtimes must be indicated or ONLY macatalyst-x64. -->
+        <!-- For example: <RuntimeIdentifiers>maccatalyst-x64;maccatalyst-arm64</RuntimeIdentifiers> -->
+
+        <OutputType>Exe</OutputType>
+        <RootNamespace>StreetFighterML</RootNamespace>
+        <UseMaui>true</UseMaui>
+        <SingleProject>true</SingleProject>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <EnableDefaultCssItems>false</EnableDefaultCssItems>
+        <Nullable>enable</Nullable>
+
+        <!-- Display name -->
+        <ApplicationTitle>StreetFighterML</ApplicationTitle>
+
+        <!-- App Identifier -->
+        <ApplicationId>com.companyname.streetfighterml</ApplicationId>
+
+        <!-- Versions -->
+        <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+        <ApplicationVersion>1</ApplicationVersion>
+
+        <!-- To develop, package, and publish an app to the Microsoft Store, see: https://aka.ms/MauiTemplateUnpackaged -->
+        <WindowsPackageType>None</WindowsPackageType>
+
+        <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+        <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">15.0</SupportedOSPlatformVersion>
+        <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
+        <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
+        <TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+        <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'tizen'">6.5</SupportedOSPlatformVersion>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- App Icon -->
+        <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#512BD4" />
+
+        <!-- Splash Screen -->
+        <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#512BD4" BaseSize="128,128" />
+
+        <!-- Images -->
+        <MauiImage Include="Resources\Images\*" />
+        <MauiImage Update="Resources\Images\dotnet_bot.svg" BaseSize="168,208" />
+
+        <!-- Custom Fonts -->
+        <MauiFont Include="Resources\Fonts\*" />
+
+        <!-- Raw Assets (also remove the "Resources\Raw" prefix) -->
+        <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <Content Remove="wwwroot\images\bgSprites\aki-streetfighter6-render.png" />
+      <Content Remove="wwwroot\images\bgSprites\akuma-sf6-render.png" />
+      <Content Remove="wwwroot\images\bgSprites\blanka-sf6.png" />
+      <Content Remove="wwwroot\images\bgSprites\cammy-streetfighter6-transparent.png" />
+      <Content Remove="wwwroot\images\bgSprites\chunli-sf6-art.png" />
+      <Content Remove="wwwroot\images\bgSprites\deejay-streetfighter6-render.png" />
+      <Content Remove="wwwroot\images\bgSprites\dhalsim-sf6-render.png" />
+      <Content Remove="wwwroot\images\bgSprites\ed-streetfighter6-render.png" />
+      <Content Remove="wwwroot\images\bgSprites\ehonda-sf6-render.png" />
+      <Content Remove="wwwroot\images\bgSprites\elena-streetfighter6-render.png" />
+      <Content Remove="wwwroot\images\bgSprites\guile-sf6-render-transparent.png" />
+      <Content Remove="wwwroot\images\bgSprites\jamie-sf6-character-art.png" />
+      <Content Remove="wwwroot\images\bgSprites\jp-streetfighter6-render.png" />
+      <Content Remove="wwwroot\images\bgSprites\juri-streetfighter6-art-transparent.png" />
+      <Content Remove="wwwroot\images\bgSprites\ken-sf6-render.png" />
+      <Content Remove="wwwroot\images\bgSprites\kimberly-streetfighter6-art-transparent.png" />
+      <Content Remove="wwwroot\images\bgSprites\lily-streetfighter6-transparent.png" />
+      <Content Remove="wwwroot\images\bgSprites\luke-sf6-character-art.png" />
+      <Content Remove="wwwroot\images\bgSprites\mai-streetfighter6-render.png" />
+      <Content Remove="wwwroot\images\bgSprites\manon-streetfighter6-render.png" />
+      <Content Remove="wwwroot\images\bgSprites\marisa-streetfighter6-render.png" />
+      <Content Remove="wwwroot\images\bgSprites\rashid-streetfighter6-render.png" />
+      <Content Remove="wwwroot\images\bgSprites\ryu-sf6-character-art.png" />
+      <Content Remove="wwwroot\images\bgSprites\sagat-streetfighter6-character-render.png" />
+      <Content Remove="wwwroot\images\bgSprites\terry-bogard-streetfighter6-render.png" />
+      <Content Remove="wwwroot\images\bgSprites\zangief-streetfighter6-transparent.png" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <MauiAsset Remove="Resources\raw\parsedClubsData.xlsx" />
+      <MauiAsset Remove="Resources\raw\parsedPlayersData.xlsx" />
+      <MauiAsset Remove="Resources\raw\StreetFighter6_Stats.xlsx" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <None Remove="parsedPlayersData.xlsx" />
+      <None Remove="StreetFighter6_Stats.xlsx" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <Content Include="parsedPlayersData.xlsx">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </Content>
+      <Content Include="Resources\raw\parsedPlayersData.xlsx">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </Content>
+      <Content Include="Resources\raw\StreetFighter6_Stats.xlsx">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </Content>
+      <Content Include="StreetFighter6_Stats.xlsx">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </Content>
+    </ItemGroup>
+
+    <ItemGroup>
+      <MauiAsset Include="Resources\Images\bgSprites\aki-streetfighter6-render.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\akuma-sf6-render.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\blanka-sf6.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\cammy-streetfighter6-transparent.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\chunli-sf6-art.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\deejay-streetfighter6-render.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\dhalsim-sf6-render.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\ed-streetfighter6-render.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\ehonda-sf6-render.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\elena-streetfighter6-render.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\guile-sf6-render-transparent.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\jamie-sf6-character-art.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\jp-streetfighter6-render.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\juri-streetfighter6-art-transparent.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\ken-sf6-render.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\kimberly-streetfighter6-art-transparent.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\lily-streetfighter6-transparent.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\luke-sf6-character-art.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\mai-streetfighter6-render.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\manon-streetfighter6-render.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\marisa-streetfighter6-render.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\rashid-streetfighter6-render.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\ryu-sf6-character-art.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\sagat-streetfighter6-character-render.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\terry-bogard-streetfighter6-render.png" />
+      <MauiAsset Include="Resources\Images\bgSprites\zangief-streetfighter6-transparent.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\aki-streetfighter6-render.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\akuma-sf6-render.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\blanka-sf6.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\cammy-streetfighter6-transparent.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\chunli-sf6-art.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\deejay-streetfighter6-render.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\dhalsim-sf6-render.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\ed-streetfighter6-render.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\ehonda-sf6-render.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\elena-streetfighter6-render.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\guile-sf6-render-transparent.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\jamie-sf6-character-art.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\jp-streetfighter6-render.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\juri-streetfighter6-art-transparent.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\ken-sf6-render.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\kimberly-streetfighter6-art-transparent.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\lily-streetfighter6-transparent.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\luke-sf6-character-art.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\mai-streetfighter6-render.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\manon-streetfighter6-render.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\marisa-streetfighter6-render.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\rashid-streetfighter6-render.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\ryu-sf6-character-art.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\sagat-streetfighter6-character-render.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\terry-bogard-streetfighter6-render.png" />
+      <MauiAsset Include="wwwroot\images\bgSprites\zangief-streetfighter6-transparent.png" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="ExcelDataReader" Version="3.9.0" />
+        <PackageReference Include="ExcelDataReader.DataSet" Version="3.9.0" />
+        <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.14" />
+        <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)" />
+        <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="9.0.9" />
+        <PackageReference Include="Microsoft.ML" Version="5.0.1" />
+        <PackageReference Include="Microsoft.ML.DataView" Version="5.0.1" />
+        <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+        <PackageReference Include="SixLabors.ImageSharp" Version="4.1.3" />
+        <PackageReference Include="System.Drawing.Common" Version="11.0.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <None Update="parsedClubsData.xlsx">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </None>
+      <None Update="Resources\Raw\parsedClubsData.xlsx">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </None>
+    </ItemGroup>
+
+    <ItemGroup>
+      <Folder Include="wwwroot\images\combos\" />
+    </ItemGroup>
+
+</Project>

@@ -1,0 +1,195 @@
+
+/* ---------- Top row / brand ---------- */
+.top-row {
+    height: 3.5rem;
+    background: #000 !important;
+    background-image: none !important;
+    border-bottom: 1px solid #1c1c22;
+    font-family: 'Oswald', 'Bahnschrift Condensed', 'Bahnschrift', 'Arial Narrow', 'Segoe UI', sans-serif;
+}
+
+.navbar-brand {
+    position: relative;
+    font-family: inherit;
+    font-size: 1.45rem;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #efe6c4;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+}
+
+    .navbar-brand::before {
+        content: '';
+        position: absolute;
+        left: -28px;
+        top: -14px;
+        width: 110px;
+        height: 60px;
+        background: radial-gradient(circle at 60% 50%, rgba(212, 169, 18, 0.55) 0, rgba(212, 169, 18, 0) 65%);
+        z-index: -1;
+        filter: blur(2px);
+        pointer-events: none;
+    }
+
+.sf-brand-accent {
+    color: #f7d56b;
+    font-weight: 700;
+}
+
+/* ---------- Mobile toggler ---------- */
+.navbar-toggler {
+    appearance: none;
+    cursor: pointer;
+    width: 3.5rem;
+    height: 2.5rem;
+    color: #f7d56b;
+    position: absolute;
+    top: 0.5rem;
+    right: 1rem;
+    border: 1px solid #f2b705;
+    background: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='rgba%28247, 213, 107, 1%29' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e") no-repeat center/1.75rem rgba(242, 183, 5, 0.12);
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+}
+
+    .navbar-toggler:checked {
+        background-color: rgba(242, 183, 5, 0.3);
+    }
+
+/* ---------- Links ---------- */
+.nav-item {
+    font-family: 'Oswald', 'Bahnschrift Condensed', 'Bahnschrift', 'Arial Narrow', 'Segoe UI', sans-serif;
+    font-size: 0.95rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding-bottom: 0.4rem;
+}
+
+    .nav-item:first-of-type {
+        padding-top: 1rem;
+    }
+
+    .nav-item:last-of-type {
+        padding-bottom: 1rem;
+    }
+
+    .nav-item ::deep .nav-link {
+        position: relative;
+        display: flex;
+        align-items: center;
+        height: 2.9rem;
+        width: 100%;
+        padding: 0 1rem;
+        border-radius: 0;
+        
+        background: transparent;
+        color: #a8a8b4;
+        line-height: 1;
+        transition: color .15s, background .15s, border-color .15s;
+    }
+
+    .nav-item ::deep a:hover {
+        background: rgba(255, 255, 255, 0.06);
+       
+        color: #fff;
+    }
+
+    .nav-item ::deep a.active {
+        background: linear-gradient(160deg, #f7d56b 0%, #c79a08 55%, #7d5d05 100%);
+        color: #000;
+        font-weight: 600;
+        clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+    }
+
+.sf-nav-icon {
+    display: inline-block;
+    flex: 0 0 auto;
+    width: 9px;
+    height: 14px;
+    margin-right: 0.8rem;
+    background: #f2b705;
+    transform: skewX(-20deg);
+    transition: background .15s;
+}
+
+.nav-item ::deep a.active .sf-nav-icon {
+    background: #000;
+}
+
+
+.nav-scrollable {
+    display: none;
+    background: #0a0a0d;
+    border-right: 1px solid #1c1c22;
+}
+
+.navbar-toggler:checked ~ .nav-scrollable {
+    display: block;
+}
+
+@media (min-width: 641px) {
+    .navbar-toggler {
+        display: none;
+    }
+
+    .nav-scrollable {
+        /* Never collapse the nav menu on desktop */
+        display: block;
+        /* Allow scrolling if the menu is taller than the viewport */
+        height: calc(100vh - 3.5rem);
+        overflow-y: auto;
+    }
+}
+
+/* ---------- Live support button (blue plate on the right) ---------- */
+.nav-item ::deep .nav-link.sf-live-support-btn {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0;
+    color: #d8e6ff;
+    background: linear-gradient(90deg, rgba(24, 90, 219, 0.14) 0%, rgba(24, 90, 219, 0.04) 100%);
+    text-decoration: none;
+}
+
+    .nav-item ::deep .nav-link.sf-live-support-btn .sf-live-label {
+        flex: 1 1 auto;
+    }
+
+.sf-nav-icon--blue {
+    background: #3b82f6;
+}
+
+.sf-live-badge {
+    margin-left: auto;
+    padding: 0.22rem 0.55rem;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    line-height: 1;
+    color: #ffffff;
+    background: linear-gradient(160deg, #60a5fa 0%, #2563eb 55%, #1d4ed8 100%);
+    clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
+    box-shadow: 0 0 10px rgba(59, 130, 246, 0.35);
+    transition: transform .15s, filter .15s, box-shadow .15s;
+}
+
+.nav-item ::deep .nav-link.sf-live-support-btn:hover {
+    background: linear-gradient(90deg, rgba(59, 130, 246, 0.24) 0%, rgba(37, 99, 235, 0.10) 100%);
+    color: #ffffff;
+}
+
+    .nav-item ::deep .nav-link.sf-live-support-btn:hover .sf-live-badge {
+        filter: brightness(1.12);
+        box-shadow: 0 0 14px rgba(96, 165, 250, 0.55);
+    }
+
+.nav-item ::deep .nav-link.sf-live-support-btn:active {
+    background: linear-gradient(160deg, #60a5fa 0%, #2563eb 55%, #1e3a8a 100%);
+    color: #ffffff;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+
+    .nav-item ::deep .nav-link.sf-live-support-btn:active .sf-nav-icon--blue {
+        background: #ffffff;
+    }

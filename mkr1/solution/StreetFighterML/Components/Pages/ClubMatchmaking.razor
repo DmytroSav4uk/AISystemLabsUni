@@ -1,0 +1,279 @@
+﻿@page "/clubs"
+@using System.Globalization
+@using System.Text.Json
+@using Microsoft.Maui.ApplicationModel
+@using Microsoft.Maui.Storage
+@using StreetFighterML.Models
+@using StreetFighterML.Components.Services
+@inject ClubMatchmakingService ClubMatchmakingService
+@inject ExcelDataLoaderService DataLoader
+@inject IJSRuntime JS
+
+<div class="sf-page">
+
+    @if (!string.IsNullOrEmpty(characterFile))
+    {
+        <img class="sf-character" src="images/bgSprites/@characterFile" alt="" />
+    }
+
+    <div class="sf-wrap">
+
+        <h1 class="sf-title">Club Matchmaking</h1>
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger p-3 mb-3">
+                <strong>An error occurred:</strong>
+                <p class="mb-0 mt-2">@errorMessage</p>
+            </div>
+        }
+
+        @if (!initialized)
+        {
+            <p class="sf-muted">Loading...</p>
+        }
+        else if (currentUser == null)
+        {
+            <div class="sf-section">
+                <div class="sf-section-head">
+                    <span class="sf-section-title">Sign in required</span>
+                </div>
+                <div class="sf-section-body">
+                    <a class="sf-btn sf-btn-gold sf-btn-link" href="/">Sign in &rsaquo;</a>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="sf-header">
+                <div class="sf-profile">
+                    <div class="sf-avatar" style="background-image: url('images/bgSprites/@characterFile');"></div>
+                    <div class="sf-profile-info">
+                        <div class="sf-rank-title">@currentUser.Title</div>
+                        <div class="sf-fighter-name"><span class="sf-pc">PC</span>@currentUser.FighterName</div>
+                        <div class="sf-code">User Code: @currentUser.UserCodeCfn</div>
+                        <div class="sf-bar">
+                            <span>Skill Index</span>
+                            <b>@currentUser.SkillIndex.ToString("F2", CultureInfo.InvariantCulture)</b>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="sf-gold-card">
+                    <div class="sf-card-title">Club Finder</div>
+                    <button class="sf-btn sf-btn-white" @onclick="FindClubs" disabled="@(isBusy || !modelReady)">
+                        @(isBusy ? "Loading..." : "Find Clubs ›")
+                    </button>
+                </div>
+
+                <div class="sf-red-card">
+                    <div class="sf-card-title">Main</div>
+                    <div class="sf-card-sub">@currentUser.MainCharacter</div>
+                </div>
+            </div>
+
+            <div class="sf-section">
+                <div class="sf-section-head">
+                    <span class="sf-section-title">Recommended Clubs</span>
+                </div>
+
+                <div class="sf-section-body">
+                    @if (matchedClubs.Any())
+                    {
+                        <div class="sf-opponents">
+                            @foreach (var club in matchedClubs)
+                            {
+                                <div class="sf-opponent">
+                                    <div class="sf-opponent-head">
+                                        <strong>@club.ClubName</strong>
+                                        <span class="sf-badge">@club.MembersCount</span>
+                                    </div>
+
+                                    <div class="sf-row"><span>Leader</span><b>@club.LeaderName</b></div>
+                                    <div class="sf-row"><span>Avg Skill Index</span><b>@club.AvgSkillIndex.ToString("F2", CultureInfo.InvariantCulture)</b></div>
+                                    <div class="sf-row"><span>CP (30 days)</span><b>@club.CpLast30Days</b></div>
+                                    <div class="sf-row"><span>Skill Diff</span><b>@(Math.Abs(club.AvgSkillIndex - currentUser.SkillIndex).ToString("F2", CultureInfo.InvariantCulture))</b></div>
+
+                                    <button class="sf-btn sf-btn-gold mt-2"
+                                            @onclick="() => OpenClubUrlAsync(club)"
+                                            @attributes="@(HasClubLink(club) ? null : new Dictionary<string, object> { { "disabled", "disabled" } })">
+                                        View Club Page &rsaquo;
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+                    else if (searched)
+                    {
+                        <p class="sf-muted">No clubs found.</p>
+                    }
+                    else
+                    {
+                        <p class="sf-muted">Click "Find Clubs" to load matched clubs.</p>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+
+
+@code {
+    private const string StorageKey = "sf6.profile";
+
+    private PlayerData? currentUser;
+    private List<ClubData> allClubs = new();
+    private List<ClubData> matchedClubs = new();
+
+    private string errorMessage = "";
+    private string characterFile = "";
+    private bool initialized;
+    private bool isBusy;
+    private bool modelReady;
+    private bool searched;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        try
+        {
+            currentUser = await LoadProfileFromStorageAsync();
+
+            if (currentUser != null)
+            {
+                characterFile = GetCharacterFile(currentUser.MainCharacter);
+                initialized = true;
+                isBusy = true;
+                StateHasChanged();
+
+                allClubs = await DataLoader.LoadAllClubsAsync();
+                if (allClubs.Any())
+                {
+                    string modelPath = Path.Combine(FileSystem.AppDataDirectory, "club_model.zip");
+                    await Task.Run(() => ClubMatchmakingService.LoadOrTrainModel(allClubs, modelPath));
+                    modelReady = true;
+                }
+                else
+                {
+                    errorMessage = "Failed to load club data from Excel files.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isBusy = false;
+            initialized = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task<PlayerData?> LoadProfileFromStorageAsync()
+    {
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("localStorage.getItem", StorageKey);
+            if (string.IsNullOrEmpty(json)) return null;
+
+            var profile = JsonSerializer.Deserialize<ProfileSnapshot>(json)?.Profile;
+            if (profile == null || string.IsNullOrEmpty(profile.FighterName)) return null;
+
+            float.TryParse(profile.SkillIndex, NumberStyles.Float, CultureInfo.InvariantCulture, out float skill);
+
+            return new PlayerData
+            {
+                CfnId = profile.CfnId,
+                FighterName = profile.FighterName,
+                UserCodeCfn = profile.UserCode,
+                Title = profile.Title,
+                MainCharacter = profile.MainCharacter,
+                SkillIndex = skill
+            };
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private void FindClubs()
+    {
+        if (currentUser == null || !allClubs.Any()) return;
+
+        try
+        {
+            errorMessage = "";
+            matchedClubs = ClubMatchmakingService.FindClubs(currentUser, allClubs);
+            searched = true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+
+    private static bool HasClubLink(ClubData club)
+        => !string.IsNullOrEmpty(club.ClubUrl) && Uri.IsWellFormedUriString(club.ClubUrl, UriKind.Absolute);
+
+    private async Task OpenClubUrlAsync(ClubData club)
+    {
+        if (!HasClubLink(club)) return;
+
+        try
+        {
+            await Launcher.Default.OpenAsync(new Uri(club.ClubUrl));
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Could not open the browser: " + ex.Message;
+        }
+    }
+
+    private static string GetCharacterFile(string? mainCharacter)
+    {
+        if (string.IsNullOrEmpty(mainCharacter))
+            return "";
+
+        string charName = mainCharacter.ToLowerInvariant()
+            .Replace("-", "")
+            .Replace(" ", "")
+            .Replace(".", "")
+            .Replace("'", "");
+
+        return charName switch
+        {
+            "chunli" => "chunli-sf6-art.png",
+            "akuma" => "akuma-sf6-render.png",
+            "aki" => "aki-streetfighter6-render.png",
+            "blanka" => "blanka-sf6.png",
+            "cammy" => "cammy-streetfighter6-transparent.png",
+            "deejay" => "deejay-streetfighter6-render.png",
+            "dhalsim" => "dhalsim-sf6-render.png",
+            "ed" => "ed-streetfighter6-render.png",
+            "ehonda" => "ehonda-sf6-render.png",
+            "elena" => "elena-streetfighter6-render.png",
+            "guile" => "guile-sf6-render-transparent.png",
+            "jamie" => "jamie-sf6-character-art.png",
+            "jp" => "jp-streetfighter6-render.png",
+            "juri" => "juri-streetfighter6-art-transparent.png",
+            "ken" => "ken-sf6-render.png",
+            "kimberly" => "kimberly-streetfighter6-art-transparent.png",
+            "lily" => "lily-streetfighter6-transparent.png",
+            "luke" => "luke-sf6-character-art.png",
+            "mai" => "mai-streetfighter6-render.png",
+            "manon" => "manon-streetfighter6-render.png",
+            "marisa" => "marisa-streetfighter6-render.png",
+            "rashid" => "rashid-streetfighter6-render.png",
+            "ryu" => "ryu-sf6-character-art.png",
+            "sagat" => "sagat-streetfighter6-character-render.png",
+            "terry" => "terry-bogard-streetfighter6-render-transparent.png",
+            "zangief" => "zangief-streetfighter6-transparent.png",
+            _ => "chunli-sf6-art.png"
+        };
+    }
+}

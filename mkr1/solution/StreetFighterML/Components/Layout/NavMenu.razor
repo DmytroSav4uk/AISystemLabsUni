@@ -1,0 +1,56 @@
+﻿@inject IWindowService WindowService
+
+<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="">Street <span class="sf-brand-accent">Fighter</span> ML</a>
+    </div>
+</div>
+
+<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
+
+<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
+    <nav class="flex-column">
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                <span class="sf-nav-icon" aria-hidden="true"></span> Profile
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="matchmaking">
+                <span class="sf-nav-icon" aria-hidden="true"></span> Matchmaking
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="clubs">
+                <span class="sf-nav-icon" aria-hidden="true"></span> Club recommendations
+            </NavLink>
+        </div>
+
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="matchTips">
+                <span class="sf-nav-icon" aria-hidden="true"></span> Character match-up tips
+            </NavLink>
+        </div>
+
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="guides">
+                <span class="sf-nav-icon" aria-hidden="true"></span> Character guides
+            </NavLink>
+        </div>
+
+        <div class="nav-item px-3">
+            <button type="button"
+                    class="nav-link btn btn-link w-100 text-start sf-live-support-btn"
+                    @onclick="OpenLiveSupport"
+                    @onclick:stopPropagation="true">
+                <span class="sf-nav-icon sf-nav-icon--blue" aria-hidden="true"></span>
+                <span class="sf-live-label">Live Ingrid support</span>
+               </button>
+        </div>
+
+    </nav>
+</div>
+
+@code {
+    private void OpenLiveSupport() => WindowService.OpenLiveSupport();
+}

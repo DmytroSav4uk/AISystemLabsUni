@@ -1,0 +1,715 @@
+﻿@* @using System.Text.Json
+@using StreetFighterML.Models
+@using StreetFighterML.Components.Services
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+<div id="sf-chat-container" class="sf-chat-widget-container is-right @(isChatOpen ? "is-chat-open" : "")">
+    @if (!isChatOpen)
+    {
+        <button type="button" class="sf-chat-fab" @onclick="ToggleChat" @onclick:stopPropagation="true" title="">
+            <span class="sf-ingrid-avatar">
+                <img src="images/ingrid/ingrid.png" alt="Ingrid" />
+            </span>
+            <span class="sf-chat-tooltip">Ask Ingrid</span>
+        </button>
+    }
+    else
+    {
+        <div class="sf-chat-overlay-card">
+            <div class="sf-chat-overlay-header">
+                <div class="sf-chat-overlay-title">
+                    <span class="sf-ingrid-avatar-sm">
+                        <img src="images/ingrid/ingrid.png" alt="Ingrid" />
+                    </span>
+                    <span>Ask Ingrid about @currentModeName</span>
+                </div>
+                <button type="button" class="sf-chat-close-btn" @onclick="ToggleChat" @onclick:stopPropagation="true">&times;</button>
+            </div>
+
+            <div class="sf-chat sf-chat-overlay-body">
+
+                @if (messages.Count == 0)
+                {
+                    <div class="sf-chat-msg">
+                        <span class="sf-ingrid-avatar">
+                            <img src="images/ingrid/ingrid.png" alt="Ingrid" />
+                        </span>
+                        <div class="sf-chat-col">
+                            <div class="sf-chat-name">Ingrid</div>
+                            <div class="sf-bubble">@GetWelcomeMessage()</div>
+                        </div>
+                    </div>
+                }
+
+                @for (int i = 0; i < messages.Count; i++)
+                {
+                    var msg = messages[i];
+
+                    if (msg.IsUser)
+                    {
+                        <div class="sf-chat-msg is-user">
+                            <div class="sf-chat-col">
+                                <div class="sf-chat-name">You</div>
+                                <div class="sf-bubble sf-bubble-user">@msg.Text</div>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="sf-chat-msg">
+                            <span class="sf-ingrid-avatar">
+                                <img src="images/ingrid/ingrid.png" alt="Ingrid" />
+                            </span>
+                            <div class="sf-chat-col">
+                                <div class="sf-chat-name">Ingrid</div>
+                                <div class="sf-bubble"><FormattedReply Text="@msg.Text" /></div>
+                            </div>
+                        </div>
+                    }
+                }
+
+                @if (isChatLoading)
+                {
+                    <div class="sf-chat-msg">
+                        <span class="sf-ingrid-avatar is-thinking">
+                            <img src="images/ingrid/thinking.png" alt="Ingrid" />
+                        </span>
+                        <div class="sf-chat-col">
+                            <div class="sf-chat-name">Ingrid</div>
+                            <div class="sf-bubble">
+                                <span class="sf-typing" aria-label="Ingrid is thinking"><i></i><i></i><i></i></span>
+                            </div>
+                        </div>
+                    </div>
+                }
+
+                <div id="sf-chat-end"></div>
+
+                @if (!isChatLoading)
+                {
+                    <div class="sf-suggestions">
+                        @foreach (var s in GetCurrentSuggestions())
+                        {
+                            <button type="button" class="sf-chip" @onclick="() => SendAsync(s)">@s</button>
+                        }
+                    </div>
+                }
+
+                <form class="sf-chat-form" @onsubmit="SendDraftAsync" @onsubmit:preventDefault>
+                    <input class="sf-chat-input"
+                           type="text"
+                           maxlength="400"
+                           autocomplete="off"
+                           placeholder="Ask Ingrid about this character..."
+                           @bind="draft"
+                           @bind:event="oninput"
+                           disabled="@isChatLoading" />
+                    <button type="submit" class="sf-btn sf-btn-gold" disabled="@(isChatLoading || string.IsNullOrWhiteSpace(draft))">Send</button>
+                </form>
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    /* Контейнер віджета — додано правильний шрифт */
+    .sf-chat-widget-container {
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        z-index: 1000;
+        user-select: none;
+        cursor: grab;
+        font-family: 'Oswald', 'Bahnschrift Condensed', 'Bahnschrift', 'Arial Narrow', 'Segoe UI', sans-serif;
+    }
+
+        .sf-chat-widget-container.is-chat-open {
+            cursor: default;
+        }
+
+        .sf-chat-widget-container:active:not(.is-chat-open) {
+            cursor: grabbing;
+        }
+
+    /* Кнопка-аватар (FAB) */
+    .sf-chat-fab {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #1a1a1a;
+        border: 2px solid #d4af37;
+        border-radius: 50%;
+        width: 56px;
+        height: 56px;
+        padding: 0;
+        cursor: pointer;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+        transition: transform 0.2s ease, background 0.2s ease;
+        position: relative;
+    }
+
+        .sf-chat-fab:hover {
+            transform: scale(1.08);
+            background: #252525;
+        }
+
+        .sf-chat-fab img {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            object-fit: cover;
+        }
+
+    /* Аватарка всередині чату */
+    .sf-ingrid-avatar {
+        flex: 0 0 52px;
+        width: 52px;
+        height: 52px;
+        border-radius: 50%;
+        overflow: hidden;
+        background: #f4efe2;
+        border: 2px solid #f2b705;
+        box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6), 0 0 12px rgba(242, 183, 5, 0.35);
+    }
+
+        .sf-ingrid-avatar img {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: 50% 45%;
+            transform: scale(1.3);
+        }
+
+        .sf-ingrid-avatar.is-thinking {
+            animation: sf-bob 1.4s ease-in-out infinite;
+        }
+
+    /* Маленька аватарка в шапці */
+    .sf-ingrid-avatar-sm {
+        display: inline-block;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        overflow: hidden;
+        border: 1px solid #d4af37;
+        background: #f4efe2;
+        vertical-align: middle;
+    }
+
+        .sf-ingrid-avatar-sm img {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: 50% 45%;
+            transform: scale(1.3);
+        }
+
+    /* Підказка (Tooltip) */
+    .sf-chat-tooltip {
+        position: absolute;
+        background: #1f1f1f;
+        color: #fff;
+        padding: 4px 10px;
+        border-radius: 6px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        white-space: nowrap;
+        border: 1px solid #d4af37;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        opacity: 0;
+        visibility: hidden;
+        transition: opacity 0.2s ease, transform 0.2s ease;
+        pointer-events: none;
+    }
+
+    .sf-chat-widget-container.is-right .sf-chat-tooltip {
+        right: 70px;
+        top: 50%;
+        transform: translateY(-50%) translateX(5px);
+    }
+
+    .sf-chat-widget-container.is-left .sf-chat-tooltip {
+        left: 70px;
+        top: 50%;
+        transform: translateY(-50%) translateX(-5px);
+    }
+
+    .sf-chat-fab:hover .sf-chat-tooltip {
+        opacity: 1;
+        visibility: visible;
+        transform: translateY(-50%) translateX(0);
+    }
+
+    /* Динамічне положення оверлейного вікна чату */
+    .sf-chat-widget-container.is-right .sf-chat-overlay-card {
+        position: absolute;
+        bottom: 0;
+        right: 0;
+    }
+
+    .sf-chat-widget-container.is-left .sf-chat-overlay-card {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+    }
+
+    /* Сама картка чату */
+    .sf-chat-overlay-card {
+        width: 560px;
+        max-width: calc(100vw - 20px);
+        height: 420px;
+        max-height: calc(100vh - 20px);
+        background: #141414;
+        border: 2px solid #d4af37;
+        border-radius: 12px;
+        display: flex;
+        flex-direction: column;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+        overflow: hidden;
+        animation: sfSlideUp 0.25s ease-out;
+    }
+
+    @@keyframes sfSlideUp {
+        from
+
+    {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+
+    }
+
+    .sf-chat-overlay-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 12px;
+        background: #1a1a1a;
+        border-bottom: 1px solid #2c2c30;
+    }
+
+    .sf-chat-overlay-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: #efe6c4;
+        font-weight: 500;
+        font-size: 0.95rem;
+    }
+
+    .sf-chat-close-btn {
+        background: transparent;
+        border: none;
+        color: #a8a8b4;
+        font-size: 1.4rem;
+        cursor: pointer;
+        line-height: 1;
+    }
+
+        .sf-chat-close-btn:hover {
+            color: #fff;
+        }
+
+    .sf-chat-overlay-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .sf-chat-msg {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.7rem;
+        animation: sf-pop .25s ease-out;
+        margin-bottom: 0.9rem;
+    }
+
+        .sf-chat-msg.is-user {
+            justify-content: flex-end;
+        }
+
+            .sf-chat-msg.is-user .sf-chat-col {
+                flex: 0 1 80%;
+            }
+
+            .sf-chat-msg.is-user .sf-chat-name {
+                text-align: right;
+                color: #a8a8b4;
+            }
+
+    .sf-chat-col {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .sf-chat-name {
+        margin-bottom: 4px;
+        color: #f7d56b;
+        font-size: 0.85rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+    }
+
+    .sf-bubble {
+        position: relative;
+        padding: 0.65rem 0.9rem;
+        white-space: pre-line;
+        background: rgba(255, 255, 255, 0.07);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 4px 14px 14px 14px;
+        font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+        font-size: 0.9rem;
+        line-height: 1.5;
+        color: #fff;
+    }
+
+    .sf-bubble-user {
+        background: rgba(242, 183, 5, 0.14);
+        border-color: rgba(242, 183, 5, 0.35);
+        border-radius: 14px 4px 14px 14px;
+        word-break: break-word;
+    }
+
+    .sf-suggestions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin-top: 1rem;
+    }
+
+    .sf-chip {
+        padding: 0.3rem 0.75rem;
+        background: transparent;
+        border: 1px solid rgba(242, 183, 5, 0.45);
+        border-radius: 999px;
+        color: #f7d56b;
+        font-family: inherit;
+        font-size: 0.72rem;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        transition: background .15s;
+    }
+
+        .sf-chip:hover {
+            background: rgba(242, 183, 5, 0.15);
+        }
+
+    .sf-chat-form {
+        display: flex;
+        gap: 0.5rem;
+        margin-top: 0.75rem;
+    }
+
+    .sf-chat-input {
+        flex: 1;
+        min-width: 0;
+        padding: 0.5rem 0.7rem;
+        font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+        font-size: 0.9rem;
+        color: #fff;
+        background: rgba(255, 255, 255, 0.07);
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        border-radius: 0;
+    }
+
+        .sf-chat-input:focus {
+            outline: none;
+            border-color: #f2b705;
+            background: rgba(242, 183, 5, 0.1);
+        }
+
+        .sf-chat-input::placeholder {
+            color: #a8a8b4;
+        }
+
+    .sf-btn {
+        border: none;
+        padding: 0.55rem 1.8rem;
+        font-family: inherit;
+        font-size: 0.82rem;
+        font-weight: 500;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        cursor: pointer;
+        clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+        transition: filter .15s;
+    }
+
+    .sf-btn-gold {
+        background: linear-gradient(180deg, #f7d56b, #f2b705);
+        color: #000;
+    }
+
+    .sf-btn:disabled {
+        opacity: .55;
+        cursor: default;
+    }
+
+    .sf-typing {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 1.4em;
+    }
+
+        .sf-typing i {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #f7d56b;
+            animation: sf-dot 1.1s infinite ease-in-out;
+            display: inline-block;
+        }
+
+            .sf-typing i:nth-child(2) {
+                animation-delay: .15s;
+            }
+
+            .sf-typing i:nth-child(3) {
+                animation-delay: .3s;
+            }
+
+    @@keyframes sf-dot {
+        0%, 80%, 100%
+
+    {
+        transform: translateY(0);
+        opacity: .35;
+    }
+
+    40% {
+        transform: translateY(-5px);
+        opacity: 1;
+    }
+
+    }
+
+    @@keyframes sf-bob {
+        0%, 100%
+
+    {
+        transform: translateY(0);
+    }
+
+    50% {
+        transform: translateY(-3px);
+    }
+
+    }
+
+    @@keyframes sf-pop {
+        from
+
+    {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+
+    }
+</style>
+
+@code {
+    private sealed record ChatMessage(bool IsUser, string Text);
+
+    private readonly List<ChatMessage> messages = new();
+    private string draft = "";
+    private bool isChatLoading;
+    private bool scrollPending;
+    private bool isChatOpen;
+    private string currentModeName = "Assistant";
+    private string targetContext = "General";
+
+    private static readonly string[] GuideSuggestions =
+    {
+        "How do I play this character?",
+        "What are the best normals for neutral?",
+        "Give me a simple combo",
+        "What is the best anti-air?",
+        "How do I defend on wake-up?"
+    };
+
+    private static readonly string[] MatchmakingSuggestions =
+    {
+        "How do I choose the best opponent?",
+        "What skill index gap is optimal for training?",
+        "How do counter-pick matchups work?",
+        "Give me tips for my main character"
+    };
+
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        UpdateContext();
+    }
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        UpdateContext();
+        StateHasChanged();
+    }
+
+    private void UpdateContext()
+    {
+        var uri = Navigation.Uri.ToLowerInvariant();
+        if (uri.Contains("guides"))
+        {
+            currentModeName = "Character Guides";
+            targetContext = "Guides";
+        }
+        else if (uri.Contains("matchmaking") || uri.Contains("matchtips"))
+        {
+            currentModeName = "Matchmaking & Matchups";
+            targetContext = "Matchmaking";
+        }
+        else
+        {
+            currentModeName = "Street Fighter Assistant";
+            targetContext = "General";
+        }
+    }
+
+    private string GetWelcomeMessage()
+    {
+        if (targetContext == "Guides")
+            return "Ask me about character strategy, combos, frame data, or matchups!";
+        if (targetContext == "Matchmaking")
+            return "Need help analyzing opponents or finding the best matchmaking strategy? Ask away!";
+        return "Hello! I am Ingrid. How can I help you in Street Fighter 6 today?";
+    }
+
+    private string[] GetCurrentSuggestions()
+    {
+        return targetContext == "Guides" ? GuideSuggestions : MatchmakingSuggestions;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await JS.InvokeVoidAsync("eval", @"
+                window.initDraggableChat = function() {
+                    const el = document.getElementById('sf-chat-container');
+                    if (!el) return;
+                    let isDragging = false;
+                    let startX, startY, initialX, initialY;
+
+                    el.addEventListener('mousedown', function(e) {
+                        if (el.classList.contains('is-chat-open')) return;
+                        if (e.target.closest('.sf-chat-overlay-card')) return;
+
+                        isDragging = true;
+                        startX = e.clientX;
+                        startY = e.clientY;
+                        const rect = el.getBoundingClientRect();
+                        initialX = window.innerWidth - rect.right;
+                        initialY = window.innerHeight - rect.bottom;
+                        el.style.left = 'auto';
+                        el.style.right = initialX + 'px';
+                        el.style.bottom = initialY + 'px';
+                        e.preventDefault();
+                    });
+
+                    document.addEventListener('mousemove', function(e) {
+                        if (!isDragging || el.classList.contains('is-chat-open')) return;
+                        const dx = e.clientX - startX;
+                        const dy = e.clientY - startY;
+
+                        let newRight = initialX - dx;
+                        let newBottom = initialY - dy;
+
+                        newRight = Math.max(10, Math.min(window.innerWidth - 70, newRight));
+                        newBottom = Math.max(10, Math.min(window.innerHeight - 70, newBottom));
+
+                        el.style.right = newRight + 'px';
+                        el.style.bottom = newBottom + 'px';
+
+                        const rect = el.getBoundingClientRect();
+                        if (rect.left < window.innerWidth / 2) {
+                            el.classList.add('is-left');
+                            el.classList.remove('is-right');
+                        } else {
+                            el.classList.add('is-right');
+                            el.classList.remove('is-left');
+                        }
+                    });
+
+                    document.addEventListener('mouseup', function() {
+                        isDragging = false;
+                    });
+                };
+                window.initDraggableChat();
+            ");
+        }
+
+        if (scrollPending && isChatOpen)
+        {
+            scrollPending = false;
+            try
+            {
+                await JS.InvokeVoidAsync("eval",
+                    "document.getElementById('sf-chat-end')?.scrollIntoView({behavior:'smooth',block:'nearest'})");
+            }
+            catch (Exception) { }
+        }
+    }
+
+    private void ToggleChat()
+    {
+        isChatOpen = !isChatOpen;
+        if (isChatOpen) scrollPending = true;
+    }
+
+    private Task SendDraftAsync() => SendAsync(draft);
+
+    private async Task SendAsync(string? text)
+    {
+        text = (text ?? "").Trim();
+        if (text.Length == 0 || isChatLoading) return;
+
+        var history = messages
+            .Select(m => new ChatTurn(m.IsUser ? ChatTurn.User : ChatTurn.Assistant, m.Text))
+            .ToList();
+
+        messages.Add(new ChatMessage(true, text));
+        draft = "";
+        isChatLoading = true;
+        scrollPending = true;
+        StateHasChanged();
+
+        try
+        {
+                       messages.Add(new ChatMessage(false, reply));
+        }
+        catch (Exception ex)
+        {
+            messages.Add(new ChatMessage(false, "Error: " + ex.Message));
+        }
+        finally
+        {
+            isChatLoading = false;
+            scrollPending = true;
+            StateHasChanged();
+        }
+    }
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+} *@

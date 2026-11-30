@@ -1,0 +1,108 @@
+@using System.Text.RegularExpressions
+@using StreetFighterML.Models
+
+<div class="sf-mv">
+    <div class="sf-mv-side">
+        <div class="sf-mv-name">@Card.Name</div>
+
+        @if (!string.IsNullOrEmpty(Card.ClassicInput))
+        {
+            <div class="sf-mv-line">
+                <MoveInput Input="@Card.ClassicInput" />
+            </div>
+        }
+
+        @if (!string.IsNullOrEmpty(CurrentImage))
+        {
+            <img class="sf-mv-img" src="@CurrentImage" alt="@Card.Name" loading="lazy" draggable="false" />
+        }
+    </div>
+
+    <div class="sf-mv-main">
+        @foreach (var table in Card.Tables)
+        {
+            <div class="sf-mv-tablewrap">
+                <table class="sf-mv-table">
+                    @if (table.Headers.Count > 0)
+                    {
+                        <thead>
+                            <tr>
+                                @foreach (var h in table.Headers)
+                                {
+                                    <th>@h</th>
+                                }
+                            </tr>
+                        </thead>
+                    }
+                    <tbody>
+                        @foreach (var row in table.Rows)
+                        {
+                            <tr>
+                                @foreach (var cell in row)
+                                {
+                                    <td class="@FrameClass(cell)">@cell</td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        @if (Card.Notes.Count > 0)
+        {
+            <ul class="sf-mv-notes">
+                @foreach (var note in Card.Notes)
+                {
+                    <li>@((RenderFragment)(builder => RenderFormattedText(builder, note)))</li>
+                }
+            </ul>
+        }
+
+        @if (!string.IsNullOrEmpty(Card.Description))
+        {
+            <p class="sf-mv-desc">@((RenderFragment)(builder => RenderFormattedText(builder, Card.Description)))</p>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public MoveCard Card { get; set; } = default!;
+    [Parameter] public bool ShowHitbox { get; set; }
+
+    private string? CurrentImage =>
+        ShowHitbox && !string.IsNullOrEmpty(Card.HitboxUri) ? Card.HitboxUri : Card.ImageUri;
+
+    private static string FrameClass(string value) =>
+        value.StartsWith('+') ? "is-plus" : (value.StartsWith('-') || value.StartsWith('−')) ? "is-minus" : "";
+
+    private const string SpecialCore = @"(?:j\.)?(?:\[[1-9]\][1-9]|[1-9]{2,6})[LMH]?[PK]{1,2}";
+    private const string NormalCore = @"(?:nj\.|j\.|cr\.|st\.)?(?:[1-9](?:/[1-9])?)?[LMH][PK]";
+    
+    private static readonly Regex NotationRegex = new(
+        @"\b(?:" + SpecialCore + @"|" + NormalCore + @")\b", 
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private void RenderFormattedText(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder, string text)
+    {
+        int lastIndex = 0;
+        foreach (Match match in NotationRegex.Matches(text))
+        {
+            if (match.Index > lastIndex)
+            {
+                builder.AddContent(0, text.Substring(lastIndex, match.Index - lastIndex));
+            }
+
+            builder.OpenComponent<MoveInput>(1);
+            builder.AddAttribute(2, nameof(MoveInput.Input), match.Value);
+            builder.CloseComponent();
+
+            lastIndex = match.Index + match.Length;
+        }
+
+        if (lastIndex < text.Length)
+        {
+            builder.AddContent(3, text.Substring(lastIndex));
+        }
+    }
+}
